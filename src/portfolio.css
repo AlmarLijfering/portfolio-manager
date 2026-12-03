@@ -1,0 +1,207 @@
+/* Portfolio Manager additions on top of the shared Household Finance styles. */
+
+.kpis .k-sub {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+.kpis.k3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 860px) {
+  .kpis,
+  .kpis.k3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kpis > div:nth-child(odd) {
+    border-left: 0;
+  }
+  .kpis > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* the hero: what it's worth, what you put in, what it earned */
+.hero {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--s5);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--s5);
+  align-items: center;
+}
+.hero .label {
+  color: var(--ink-2);
+  font-weight: 550;
+}
+.hero .figure {
+  font-size: 48px;
+}
+.hero .gain-line {
+  margin-top: var(--s2);
+  font-size: 15px;
+}
+.hero .bar {
+  margin-top: var(--s4);
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  display: flex;
+  background: var(--sunk);
+}
+.hero .bar > div {
+  height: 100%;
+}
+@media (max-width: 860px) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding: var(--s4);
+  }
+  .hero .figure {
+    font-size: 38px;
+  }
+}
+
+.alloc-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--sunk);
+}
+.alloc-bar > div {
+  height: 100%;
+}
+.drift-cell {
+  position: relative;
+  height: 10px;
+  background: var(--sunk);
+  border-radius: 5px;
+  min-width: 120px;
+}
+.drift-cell .t {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 16px;
+  background: var(--ink);
+}
+.drift-cell .v {
+  position: absolute;
+  top: 0;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--moss-2);
+}
+.drift-cell .v.over {
+  background: var(--saffron);
+}
+
+.health {
+  display: grid;
+  gap: 6px;
+}
+.health a,
+.health div {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: inherit;
+  text-decoration: none;
+  font-size: 14px;
+}
+.health svg {
+  flex: none;
+  margin-top: 1px;
+}
+.health .bad svg {
+  color: var(--plum);
+}
+.health .warn svg {
+  color: var(--saffron);
+}
+
+.event-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  gap: var(--s3);
+  align-items: center;
+  padding: 10px var(--s4);
+  border-top: 1px solid var(--line);
+}
+.event-row:first-child {
+  border-top: 0;
+}
+.event-row .when {
+  text-align: center;
+  line-height: 1.1;
+}
+.event-row .when b {
+  display: block;
+  font-family: var(--display);
+  font-size: 18px;
+}
+.event-row .when span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.src {
+  font-size: 11.5px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--sunk);
+  color: var(--ink-3);
+  font-weight: 600;
+}
+.code {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+textarea.input {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 13px;
+}
+.log {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12.5px;
+  background: var(--sunk);
+  border-radius: var(--r-sm);
+  padding: var(--s3);
+  white-space: pre-wrap;
+}
+.tip {
+  font-size: 13px;
+  color: var(--ink-3);
+  max-width: 75ch;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--s4);
+  overflow-x: auto;
+}
+.tabs button {
+  background: none;
+  border: 0;
+  padding: 8px 12px;
+  font-weight: 550;
+  color: var(--ink-3);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tabs button.on {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+table.t td.pos-cell {
+  color: var(--moss);
+}
+table.t td.neg-cell {
+  color: var(--plum);
+}

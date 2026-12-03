@@ -1,0 +1,232 @@
+import { useMemo, useState } from 'react';
+import type { Portfolio, PeriodResult } from '../lib/calc/engine';
+import type { Ccy, ISODate } from '../lib/types';
+import { usePortfolio } from '../lib/usePortfolio';
+import { addDays, addMonths, fmtDate, monthEnd, monthLabel, monthStart, today } from '../lib/util';
+import { Field, Money, PageHead, Pct, Seg } from '../components/ui';
+import { GainBars } from '../components/charts';
+
+export interface NamedPeriod extends PeriodResult {
+  name: string;
+}
+
+export function keyPeriods(p: Portfolio, ccy: Ccy, d: ISODate): NamedPeriod[] {
+  const y = Number(d.slice(0, 4));
+  const clamp = (x: ISODate) => (x < p.start ? p.start : x);
+  const defs: Array<[string, ISODate, ISODate]> = [
+    ['Month to date', monthStart(d), d],
+    ['Previous month', monthStart(addMonths(d, -1)), monthEnd(addMonths(d, -1))],
+    ['Year to date', `${y}-01-01`, d],
+    ['Previous year', `${y - 1}-01-01`, `${y - 1}-12-31`],
+    ['Last 12 months', addDays(addMonths(d, -12), 1), d],
+    ['Since start', p.start, d]
+  ];
+  return defs.filter(([, , b]) => b >= p.start).map(([name, a, b]) => ({ name, ...p.period(clamp(a), b, ccy) }));
+}
+
+export function PeriodTable({ rows, ccy }: { rows: NamedPeriod[]; ccy: Ccy }) {
+  return (
+    <div className="panel flush table-wrap">
+      <table className="t">
+        <thead>
+          <tr>
+            <th>Period</th>
+            <th className="r">Opening</th>
+            <th className="r">Money added</th>
+            <th className="r">Closing</th>
+            <th className="r">Gain</th>
+            <th className="r" title="Time-weighted: how the investments did, whatever the timing of your savings">
+              TWR
+            </th>
+            <th className="r" title="Money-weighted (XIRR): your own return, including when you added money. Per year for periods of a year or more.">
+              MWR
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.name}>
+              <td>
+                <div style={{ fontWeight: 550 }}>{r.name}</div>
+                <div className="code">
+                  {fmtDate(r.first)} – {fmtDate(r.last)}
+                  {!r.complete ? ' · incomplete data' : ''}
+                </div>
+              </td>
+              <td className="r">
+                <Money v={r.opening} />
+              </td>
+              <td className="r">
+                <Money v={r.netAdded} />
+              </td>
+              <td className="r">
+                <Money v={r.closing} />
+              </td>
+              <td className="r">
+                <Money v={r.gain} sign tone />
+              </td>
+              <td className="r">
+                <Pct v={r.twr} />
+              </td>
+              <td className="r">
+                <Pct v={r.mwr} />
+                {r.mwr != null ? <div className="code">{r.mwrAnnualised ? 'per year' : 'period'}</div> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="tip" style={{ padding: '10px 16px' }}>
+        All figures in {ccy}. Gain = closing − opening − money added. Opening is the value at the close of the day before the period.
+      </p>
+    </div>
+  );
+}
+
+export default function Performance() {
+  const { p, ccy } = usePortfolio();
+  const d = today();
+  const [from, setFrom] = useState(monthStart(addMonths(d, -2)));
+  const [to, setTo] = useState(d);
+  const [step, setStep] = useState<'month' | 'year'>('month');
+  const periods = useMemo(() => keyPeriods(p, ccy, d), [p, ccy, d]);
+  const custom = useMemo(() => (from && to && from <= to && to >= p.start ? { name: 'Custom', ...p.period(from < p.start ? p.start : from, to, ccy) } : null), [p, ccy, from, to]);
+
+  const years = useMemo(() => {
+    const out: NamedPeriod[] = [];
+    for (let y = Number(p.start.slice(0, 4)); y <= Number(d.slice(0, 4)); y++) {
+      const a = `${y}-01-01` < p.start ? p.start : `${y}-01-01`;
+      const b = `${y}-12-31` > d ? d : `${y}-12-31`;
+      out.push({ name: String(y), ...p.period(a, b, ccy) });
+    }
+    return out;
+  }, [p, ccy, d]);
+
+  const bars = useMemo(() => {
+    if (step === 'year') return years.map((y) => ({ key: y.name, gain: y.gain }));
+    const out: Array<{ key: string; gain: number }> = [];
+    for (let m = monthStart(p.start); m <= d; m = addMonths(m, 1)) {
+      const b = monthEnd(m) > d ? d : monthEnd(m);
+      out.push({ key: m, gain: p.period(m < p.start ? p.start : m, b, ccy).gain });
+    }
+    return out.slice(-24);
+  }, [p, ccy, d, step, years]);
+
+  const [year, setYear] = useState(d.slice(0, 4));
+  const perInstrument = useMemo(() => {
+    const a = `${year}-01-01` < p.start ? p.start : `${year}-01-01`;
+    const b = `${year}-12-31` > d ? d : `${year}-12-31`;
+    return p.instruments
+      .map((i) => ({ i, r: p.instrumentPeriod(i.id, a, b, ccy) }))
+      .filter((x) => x.r.startV || x.r.endV || x.r.bought || x.r.sold || x.r.income);
+  }, [p, ccy, year, d]);
+  const tot = perInstrument.reduce((s, x) => ({ startV: s.startV + x.r.startV, net: s.net + x.r.bought - x.r.sold, income: s.income + x.r.income, endV: s.endV + x.r.endV, profit: s.profit + x.r.profit }), { startV: 0, net: 0, income: 0, endV: 0, profit: 0 });
+
+  return (
+    <>
+      <PageHead title="Performance" sub={`Returns in ${ccy}. Switch currency at the bottom of the menu.`} />
+      <PeriodTable rows={custom ? [...periods, custom] : periods} ccy={ccy} />
+      <div className="row wrap" style={{ marginTop: 12, gap: 12 }}>
+        <Field label="Custom period from">
+          <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+        <Field label="to">
+          <input className="input" type="date" value={to} max={d} onChange={(e) => setTo(e.target.value)} />
+        </Field>
+      </div>
+
+      <div className="section panel">
+        <div className="section-head">
+          <h2>Gain per {step}</h2>
+          <Seg value={step} options={[['month', 'Months'], ['year', 'Years']]} onChange={setStep} />
+        </div>
+        <GainBars data={bars} ccy={ccy} label={step === 'month' ? (k) => monthLabel(k) : undefined} />
+      </div>
+
+      <div className="section">
+        <div className="section-head">
+          <h2>Year by year</h2>
+        </div>
+        <PeriodTable rows={years} ccy={ccy} />
+      </div>
+
+      <div className="section">
+        <div className="section-head">
+          <h2>Profit per instrument</h2>
+          <select className="input" style={{ width: 'auto' }} value={year} onChange={(e) => setYear(e.target.value)}>
+            {years.map((y) => (
+              <option key={y.name}>{y.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="panel flush table-wrap">
+          <table className="t">
+            <thead>
+              <tr>
+                <th>Instrument</th>
+                <th className="r">Value at start</th>
+                <th className="r">Bought − sold</th>
+                <th className="r">Income</th>
+                <th className="r">Value at end</th>
+                <th className="r">Profit</th>
+                <th className="r">Return</th>
+              </tr>
+            </thead>
+            <tbody>
+              {perInstrument.map(({ i, r }) => (
+                <tr key={i.id}>
+                  <td>
+                    <div style={{ fontWeight: 550 }}>{i.name}</div>
+                    <div className="code">{i.id}</div>
+                  </td>
+                  <td className="r">
+                    <Money v={r.startV} />
+                  </td>
+                  <td className="r">
+                    <Money v={r.bought - r.sold} />
+                  </td>
+                  <td className="r">
+                    <Money v={r.income} />
+                  </td>
+                  <td className="r">
+                    <Money v={r.endV} />
+                  </td>
+                  <td className="r">
+                    <Money v={r.profit} sign tone />
+                  </td>
+                  <td className="r">
+                    <Pct v={r.pct} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Instruments</td>
+                <td className="r">
+                  <Money v={tot.startV} />
+                </td>
+                <td className="r">
+                  <Money v={tot.net} />
+                </td>
+                <td className="r">
+                  <Money v={tot.income} />
+                </td>
+                <td className="r">
+                  <Money v={tot.endV} />
+                </td>
+                <td className="r">
+                  <Money v={tot.profit} sign tone />
+                </td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+          <p className="tip" style={{ padding: '10px 16px' }}>
+            Profit = value at end − value at start − (bought − sold) + income, each converted at its own date's rate. For RON instruments shown in EUR (and the other way round), this includes the exchange-rate effect. Return = profit ÷ (value at start + bought). Cash held is not included here, so the total can differ slightly from the gain above.
+          </p>
+        </div>
+      </div>
+    </>
+  );
+}

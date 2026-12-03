@@ -1,0 +1,13 @@
+node_modules
+dist
+scratch
+*.local
+.env
+# never commit household data
+*.xlsx
+*.xlsm
+household-finance-*.json
+
+# never commit portfolio data
+portfolio-backup-*.json
+*.tsbuildinfo
