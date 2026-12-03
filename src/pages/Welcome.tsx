@@ -38,6 +38,14 @@ export default function Welcome() {
               <span className="muted small">A portfolio-backup-….json file downloaded from this app.</span>
             </span>
           </button>
+          <button className="choice" onClick={() => (location.hash = '#/settings')}>
+            <Icon name="refresh" />
+            <span>
+              <b>Connect to OneDrive</b>
+              <br />
+              <span className="muted small">Already syncing on another device? Sign in and enter your passphrase to get the same portfolio here.</span>
+            </span>
+          </button>
           <button
             className="choice"
             onClick={async () => {

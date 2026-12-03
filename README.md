@@ -2,7 +2,7 @@
 
 A web app for your ETFs, the BT Index Romania ROTX fund and Romanian state bonds: what it's worth, how it is spread, what it earned, what is due next, and how you are doing against your savings plan. It replaces the calculations in **Portfolio Manager.xlsx** and keeps its rules, and it is built on the same stack and look as Household Finance.
 
-It runs as an installable web app (PWA) on Windows, macOS, iPhone and iPad. There is no server and no account: the data lives in the browser on your device, with one-file backups.
+It runs as an installable web app (PWA) on Windows, macOS, iPhone and iPad. There is no server. Data lives on each device and syncs through one encrypted file in your own OneDrive, as in Household Finance.
 
 ## Try it locally
 
@@ -30,7 +30,7 @@ npm run build      # production build in dist/
 | Income & events | Coupons, maturities and savings targets for the next 12 months with one-click "Record"; income by year; savings plan target vs actual per month. | Setup savings plan, Instruments bond terms |
 | Prices & FX | Source, latest value and age per instrument; refresh; type a price; paste a history (Romanian formats work). | Prices, FX |
 | Instruments | Listings and bond lots, asset class, price source, bond terms. | Instruments |
-| Settings | Starting point, savings plan, price helper, backup and restore, Excel report, workbook import. | Setup |
+| Settings | Starting point, savings plan, OneDrive sync, price helper, backup and restore, Excel report, workbook import. | Setup |
 
 Every figure can be shown in **EUR or RON** (switch at the bottom of the menu).
 
@@ -45,6 +45,7 @@ src/
   lib/
     types.ts             data model
     db.ts                IndexedDB (Dexie), backups
+    sync/                Microsoft sign-in & Graph, encryption, three-way merge, OneDrive sync
     calc/engine.ts       positions, valuation, FX, bond accrual, periods, TWR, XIRR, cost basis
     calc/analytics.ts    allocation, rebalancing split, events, savings plan, income, data health
     import/workbook.ts   reads Portfolio Manager.xlsx
@@ -53,7 +54,7 @@ src/
   pages/                 one file per screen
   components/            UI kit, charts, transaction editor
 tools/price-helper/      Cloudflare Worker that fetches public quote pages for the app
-tests/                   engine, parser and workbook tests
+tests/                   engine, parser, workbook and sync tests
 ```
 
 See **DESIGN.md** for the rules, the price sources and the ROTX approach, and **SETUP.md** for the price helper and hosting.

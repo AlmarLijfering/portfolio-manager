@@ -6,6 +6,7 @@ import { exportEverything } from '../lib/excel';
 import type { ImportResult } from '../lib/import/workbook';
 import { helperUrl } from '../lib/prices/fetch';
 import { Confirm, Field, Icon, Modal, NumInput, PageHead, useToast } from '../components/ui';
+import { SyncSettings } from '../components/SyncSettings';
 
 export default function Settings() {
   const { p, settings, ccy } = usePortfolio();
@@ -60,10 +61,12 @@ export default function Settings() {
         </div>
       </div>
 
+      <SyncSettings />
+
       <div className="section panel stack" id="helper">
         <h2>Price helper</h2>
         <p className="tip">
-          Yahoo Finance (ETF closes) and ZF.ro (the BT ROTX NAV) cannot be read by a web app directly. The price helper is a free Cloudflare Worker you own that fetches those public pages for the app. It only accepts requests from this app, only goes to an allowlist of quote sites, and sends nothing about you. Setup takes about 5 minutes: see <b>SETUP.md → Price helper</b> in the app folder. The address is stored on this device only.
+          Yahoo Finance (ETF closes) and ZF.ro (the BT ROTX NAV) cannot be read by a web app directly, and neither can OneDrive's download server. The price helper is a free Cloudflare Worker you own that fetches those public pages for the app. It only accepts requests from this app, only goes to an allowlist of quote sites, and sends nothing about you. Setup takes about 5 minutes: see <b>SETUP.md → Price helper</b> in the app folder. The address is stored on this device only.
         </p>
         <div className="row wrap">
           <div style={{ flex: 1, minWidth: 260 }}>
@@ -104,7 +107,7 @@ export default function Settings() {
 
       <div className="section panel stack">
         <h2>Data</h2>
-        <p className="tip">Everything is stored in this browser on this device. Download a backup now and then (and after big changes); it is one JSON file you can restore on any device.</p>
+        <p className="tip">Your data lives in this browser and, with sync on, in the encrypted file on OneDrive (plus a daily encrypted backup there). A downloaded backup is one readable JSON file you can restore on any device; keep it somewhere private.</p>
         <div className="actions">
           <button className="btn primary" onClick={downloadBackup}>
             <Icon name="download" /> Download backup

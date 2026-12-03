@@ -75,3 +75,41 @@ export const local = {
     } catch {}
   }
 };
+
+export async function getKV<T>(key: string): Promise<T | undefined> {
+  return (await db.kv.get(key))?.value as T | undefined;
+}
+export async function setKV(key: string, value: unknown) {
+  await db.kv.put({ key, value });
+}
+
+/**
+ * Local edits: every change to the portfolio tables bumps a counter and tells listeners,
+ * so sync can run a few seconds after an edit. Writes made by sync itself are not counted.
+ */
+let quiet = 0;
+let editSeq = 0;
+const editListeners = new Set<() => void>();
+export const onLocalEdit = (f: () => void) => {
+  editListeners.add(f);
+  return () => editListeners.delete(f);
+};
+export const localEditSeq = () => editSeq;
+export async function withoutEditTracking<T>(f: () => Promise<T>): Promise<T> {
+  quiet++;
+  try {
+    return await f();
+  } finally {
+    quiet--;
+  }
+}
+function edited() {
+  if (quiet) return;
+  editSeq++;
+  queueMicrotask(() => editListeners.forEach((l) => l()));
+}
+for (const t of [db.settings, db.instruments, db.transactions, db.prices, db.fx] as any[]) {
+  t.hook('creating', edited);
+  t.hook('updating', edited);
+  t.hook('deleting', edited);
+}

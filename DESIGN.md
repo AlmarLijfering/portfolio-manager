@@ -39,11 +39,14 @@ BT Asset Management's site blocks automated downloads, so the app does not depen
 
 Note that the ROTX *index* (Wiener Börse / BVB) is not used as a price: the fund is valued at its own NAV, which is what you can redeem at.
 
-## Storage and backups
+## Exchange rates through time
 
-Data lives in IndexedDB in the browser. Backups are one JSON file (`portfolio-backup-YYYY-MM-DD.json`), restorable on any device. Re-importing the workbook replaces setup, instruments and imported transactions, keeps transactions added in the app, and merges prices (yours win).
+Every amount is converted at the rate of its own date: a buy in RON of a EUR ETF on 16 Jan 2025 uses that day's ECB rate (or the FX override you typed, e.g. your bank's actual rate), so cost, money put in and income are all in historical rates. Valuations use the rate on the valuation date, so the gain in EUR on a RON holding (and the other way round) includes the exchange-rate effect, as in the workbook. The ECB history is loaded from the workbook and kept complete by the refresh: it fills any gap back to the first transaction and adds each new day.
+
+## Storage, sync and backups
+
+Data lives in IndexedDB in the browser. With sync on, the whole portfolio is one AES-256-GCM encrypted file on your OneDrive (`Portfolio Manager/Data/portfolio.json`), the key wrapped by your passphrase and by a recovery code (PBKDF2-SHA256, 600k iterations; same crypto module as Household Finance). Each sync downloads the file with its ETag, merges it record by record with this device's copy using the copy from the previous sync as the common base (`sync/merge.ts`), and uploads with `If-Match`; a 412 from OneDrive means another device saved in between, and the step repeats on the newer file. Edits to different records on two devices always both survive; the same record changed on both keeps this device's version and is listed in Settings. One encrypted backup per day goes to `Backups/`. A manual backup is one readable JSON file (`portfolio-backup-YYYY-MM-DD.json`), restorable on any device. Re-importing the workbook replaces setup, instruments and imported transactions, keeps transactions added in the app, and merges prices (yours win).
 
 ## Open choices
 
-- **Sync between devices.** Household Finance syncs an encrypted file through OneDrive. The same module could be added here; for now it is backup and restore, which suits one person on one or two devices.
 - **The workbook as source of truth, or the app.** The app can take over entirely (enter new trades in the app), or you keep entering in the workbook and re-import. Both work; mixing them can duplicate a trade entered in both places.

@@ -70,8 +70,13 @@ export async function refreshAll(onLine?: (l: RefreshLine) => void): Promise<Ref
 
   // ---- FX ----
   try {
+    // Every transaction converts at the rate of its own date, so the history must reach back to the
+    // earliest of tracking start and the first transaction. Fill that gap once, then only new days.
+    const first = (await db.fx.orderBy('date').first())?.date;
     const last = (await db.fx.orderBy('date').last())?.date;
-    const start = last ? addDays(last, -7) : settings.trackingStart;
+    const firstTx = (await db.transactions.orderBy('date').first())?.date;
+    const need = addDays([settings.trackingStart, firstTx].filter(Boolean).sort()[0] as string, -10);
+    const start = !first || first > need ? need : addDays(last!, -7);
     const pts = await fetchEcb(start);
     const rows: FxRate[] = [];
     for (const p of pts) {

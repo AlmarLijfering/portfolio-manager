@@ -17,6 +17,34 @@ import Welcome from './pages/Welcome';
 import More from './pages/More';
 import { saveSettings } from './lib/db';
 import type { Ccy } from './lib/types';
+import { useAutoSync, useSyncStatus } from './lib/useSync';
+import { syncNow } from './lib/sync/sync';
+import { signIn } from './lib/sync/graph';
+
+function SyncPill() {
+  const s = useSyncStatus();
+  const tone = s.phase === 'idle' ? 'ok' : s.phase === 'syncing' ? 'busy' : s.phase === 'not-set-up' ? '' : 'bad';
+  const label =
+    s.phase === 'not-set-up'
+      ? 'This device only'
+      : s.phase === 'idle'
+        ? `Synced${s.state.lastSyncAt ? ' ' + new Date(s.state.lastSyncAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''}`
+        : s.phase === 'signed-out'
+          ? 'Signed out · sign in'
+          : s.phase === 'locked'
+            ? 'Locked · enter passphrase'
+            : s.message;
+  return (
+    <button
+      className="sync-pill"
+      title={s.message}
+      onClick={() => (s.phase === 'signed-out' ? signIn() : s.phase === 'not-set-up' || s.phase === 'locked' ? (location.hash = '#/settings') : syncNow())}
+    >
+      <span className={`dot ${tone}`} />
+      <span>{label}</span>
+    </button>
+  );
+}
 
 const TxCtx = createContext<(d?: TxDraft) => void>(() => {});
 export const useTxEditor = () => useContext(TxCtx);
@@ -84,6 +112,7 @@ function Shell({ children }: { children: ReactNode }) {
           )}
         </nav>
         <div className="rail-foot stack">
+          <SyncPill />
           <button className="btn good" style={{ width: '100%', justifyContent: 'center' }} onClick={() => openTx()}>
             <Icon name="plus" /> Add transaction
           </button>
@@ -126,6 +155,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 export default function App() {
   const ctx = useLivePortfolio();
+  useAutoSync();
   const [draft, setDraft] = useState<TxDraft | null>(null);
   const [seq, setSeq] = useState(0);
   if (!ctx) return null;
