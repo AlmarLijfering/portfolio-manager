@@ -16,6 +16,7 @@ vi.mock('../src/lib/sync/graph', () => {
     AuthRequired,
     knownAccount: () => ({ username: 'me@example.com' }),
     createPortfolioFolder: async () => ({ driveId: 'd', folderId: 'f', name: 'Portfolio Manager', owner: 'me' }),
+    findPortfolioIn: async (l: any) => (drive.has('Data/keyring.json') ? l : null),
     download: async (_l: unknown, path: string) => {
       const x = drive.get(path);
       return x ? { meta: { eTag: x.eTag, lastModifiedDateTime: new Date().toISOString() }, body: new TextEncoder().encode(x.body).buffer } : null;
@@ -134,5 +135,16 @@ describe('sync against OneDrive', () => {
 
   it('writes one encrypted backup a day', () => {
     expect([...drive.keys()].some((k) => /^Backups\/portfolio-\d{4}-\d{2}-\d{2}\.json$/.test(k))).toBe(true);
+  });
+
+  it('a second Microsoft account opens the folder shared with it and gets the same data', async () => {
+    await S.disconnect();
+    await D.db.transactions.clear();
+    await S.connectDevice('correct horse battery', { driveId: 'd', folderId: 'f', name: 'Portfolio Manager', owner: 'shared' });
+    expect((await D.db.transactions.toArray()).map((t) => t.id).sort()).toEqual(['a', 'c', 'e', 'f']);
+    expect(S.status.state.location?.owner).toBe('shared');
+    await D.db.transactions.put(tx('g', 7));
+    await S.syncNow();
+    expect(await remoteTx()).toEqual(['a1', 'c3', 'e5', 'f6', 'g7']);
   });
 });

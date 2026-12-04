@@ -14,7 +14,7 @@
  */
 import { db, getKV, setKV, snapshot, replaceAll, localEditSeq, withoutEditTracking } from '../db';
 import { decryptJson, encryptJson, createKeyring, unlock, changePassphrase, type Envelope, type Keyring } from './crypto';
-import { AuthRequired, PreconditionFailed, createPortfolioFolder, download, upload, knownAccount, type Location } from './graph';
+import { AuthRequired, PreconditionFailed, createPortfolioFolder, download, upload, knownAccount, findPortfolioIn, type Location } from './graph';
 import { merge3, type SyncData } from './merge';
 import { today } from '../util';
 
@@ -106,11 +106,20 @@ export async function createRemote(passphrase: string): Promise<{ recovery: stri
   return { recovery };
 }
 
-/** Another device: unlock the existing file and take it as this device's data (this device's own data is replaced). */
-export async function connectDevice(secret: string): Promise<void> {
-  const loc = await createPortfolioFolder();
+/**
+ * Another device: unlock the existing file and take it as this device's data (this device's own data is replaced).
+ * Without `shared`, the file is looked for in the signed-in account's own OneDrive; with it, in a folder
+ * someone shared with this account (as in Household Finance).
+ */
+export async function connectDevice(secret: string, shared?: Location): Promise<void> {
+  let loc: Location;
+  if (shared) {
+    const found = await findPortfolioIn(shared);
+    if (!found) throw new Error(`"${shared.name}" has no Portfolio Manager data in it. Share the Portfolio Manager folder (the one with Data and Backups inside), or the folder that contains it.`);
+    loc = found;
+  } else loc = await createPortfolioFolder();
   const k = await download(loc, KEYRING_PATH);
-  if (!k) throw new Error('No Portfolio Manager file on this OneDrive yet. Use "Turn on sync" on the device that has your data.');
+  if (!k) throw new Error('No Portfolio Manager file in this OneDrive. If the portfolio is in someone else’s OneDrive and they shared the folder with you, use "Open a shared portfolio" instead.');
   const keyring = decode(k.body) as Keyring;
   const key = await unlock(keyring, secret);
   const f = await download(loc, SNAPSHOT_PATH);

@@ -18,7 +18,9 @@ Sync keeps the portfolio identical on your devices through one encrypted file in
 
 This creates `OneDrive/Portfolio Manager/Data/portfolio.json` (encrypted), `Data/keyring.json`, and a daily encrypted backup in `Backups/`.
 
-**3. Every other device:** open the app → **Connect to OneDrive** → client ID, sign in → **Connect this device** → passphrase. That device's own data is replaced by the OneDrive copy.
+**3. Someone else's Microsoft account (e.g. your partner), as in Household Finance:** share the *Portfolio Manager* folder with them in OneDrive (or use Settings → OneDrive sync → *Who has access → Invite with edit access*). On their device: open the app → Settings → OneDrive sync → paste the client ID → sign in with **their own** account → **Open a shared portfolio** → *Find folders shared with me* (or paste the sharing link) → **Use this folder** → the portfolio passphrase. Sharing a parent folder that contains *Portfolio Manager* works too.
+
+**4. Every other device of yours:** open the app → **Connect to OneDrive** → client ID, sign in → **Connect this device** → passphrase. That device's own data is replaced by the OneDrive copy.
 
 After that, sync runs when the app opens, when it comes back to the front, when you get back online, and a few seconds after each change. If the same record (say one transaction) was changed on two devices before they synced, this device's version is kept and Settings lists what was affected. Edits to different records always both survive.
 

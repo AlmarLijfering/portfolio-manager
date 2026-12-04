@@ -267,6 +267,57 @@ export async function ensureSubfolders(loc: Location) {
   }
 }
 
+// ---------- sharing, as in Household Finance ----------
+
+/** Folders other people shared with the signed-in account. */
+export async function sharedFolders(): Promise<Location[]> {
+  const r = await json<{ value: DriveItem[] }>(await gfetch('/me/drive/sharedWithMe'));
+  return r.value
+    .filter((x) => x.remoteItem?.folder || x.folder)
+    .map((x) => ({ driveId: x.remoteItem!.parentReference.driveId, folderId: x.remoteItem!.id, name: x.remoteItem!.name || x.name, owner: 'shared' as const }));
+}
+
+/** Resolve a OneDrive sharing link to the folder it points at. */
+export async function resolveShareLink(url: string): Promise<Location> {
+  const b64 = btoa(unescape(encodeURIComponent(url.trim())));
+  const encoded = 'u!' + b64.replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
+  const item = await json<DriveItem>(await gfetch(`/shares/${encoded}/driveItem`));
+  return { driveId: item.parentReference!.driveId, folderId: item.id, name: item.name, owner: 'shared' };
+}
+
+/**
+ * The folder that holds Data/keyring.json: the folder itself, or a "Portfolio Manager" folder inside it
+ * (when a parent folder such as "Finance" was shared). Null when neither has one.
+ */
+export async function findPortfolioIn(loc: Location, name = 'Portfolio Manager'): Promise<Location | null> {
+  if ((await gfetch(`/drives/${loc.driveId}/items/${loc.folderId}:/Data/keyring.json`)).ok) return loc;
+  const r = await gfetch(`/drives/${loc.driveId}/items/${loc.folderId}:/${encodeURIComponent(name)}`);
+  if (!r.ok) return null;
+  const sub = await r.json();
+  const inner: Location = { driveId: loc.driveId, folderId: sub.id, name: sub.name, owner: loc.owner };
+  return (await gfetch(`/drives/${inner.driveId}/items/${inner.folderId}:/Data/keyring.json`)).ok ? inner : null;
+}
+
+/** Give someone edit access to the folder (Microsoft sends them an invitation email). */
+export async function invite(loc: Location, email: string, role: 'write' | 'read' = 'write') {
+  return json(
+    await gfetch(`/drives/${loc.driveId}/items/${loc.folderId}/invite`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipients: [{ email }], roles: [role], requireSignIn: true, sendInvitation: true, message: 'Portfolio Manager folder' })
+    })
+  );
+}
+
+export type Permission = { id: string; roles: string[]; grantedToV2?: { user?: { displayName?: string; email?: string } }; grantedTo?: { user?: { displayName?: string } }; link?: { type?: string } };
+export async function permissions(loc: Location) {
+  return json<{ value: Permission[] }>(await gfetch(`/drives/${loc.driveId}/items/${loc.folderId}/permissions`));
+}
+export async function revoke(loc: Location, permissionId: string) {
+  const r = await gfetch(`/drives/${loc.driveId}/items/${loc.folderId}/permissions/${permissionId}`, { method: 'DELETE' });
+  if (!r.ok && r.status !== 204) await json(r);
+}
+
 /** Optional download helper (see SETUP.md): routes file downloads around OneDrive's download server. */
 export function downloadHelper(): string {
   return (localStorage.getItem('pm.helper') || '').trim().replace(/\/+$/, '');

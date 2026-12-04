@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSyncStatus } from '../lib/useSync';
-import { clientId, knownAccount, redirectUri, signIn, signOut, staleWriteTest } from '../lib/sync/graph';
+import { clientId, invite, knownAccount, permissions, redirectUri, resolveShareLink, revoke, sharedFolders, signIn, signOut, staleWriteTest, type Location, type Permission } from '../lib/sync/graph';
 import { connectDevice, createRemote, disconnect, setNewPassphrase, syncNow, unlockDevice } from '../lib/sync/sync';
 import { local } from '../lib/db';
 import { Confirm, Field, Modal, useToast } from './ui';
@@ -15,6 +15,8 @@ export function SyncSettings() {
   const [recovery, setRecovery] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pickShared, setPickShared] = useState(false);
+  const [shared, setShared] = useState<Location | null>(null);
   const who = knownAccount();
   const signinError = sessionStorage.getItem('pm.signinError');
 
@@ -75,10 +77,18 @@ export function SyncSettings() {
               <button className="btn primary" onClick={() => setMode('create')}>
                 Turn on sync (first device)
               </button>
-              <button className="btn" onClick={() => setMode('connect')}>
+              <button className="btn" onClick={() => (setShared(null), setMode('connect'))}>
                 Connect this device
               </button>
+              <button className="btn" onClick={() => setPickShared(true)}>
+                Open a shared portfolio
+              </button>
             </div>
+          ) : null}
+          {s.phase === 'not-set-up' ? (
+            <p className="tip">
+              <b>Turn on sync</b> on the device that has your data. <b>Connect this device</b> when the portfolio is already in this Microsoft account's OneDrive. <b>Open a shared portfolio</b> when someone shared their Portfolio Manager folder with this account, as in Household Finance.
+            </p>
           ) : s.phase === 'locked' ? (
             <div className="actions">
               <button className="btn primary" onClick={() => setMode('unlock')}>
@@ -114,6 +124,11 @@ export function SyncSettings() {
                   {s.state.lastConflicts.length > 5 ? '…' : ''}.
                 </p>
               ) : null}
+              {s.state.location ? (
+                <p className="small muted">
+                  Folder: <b>{s.state.location.name}</b> {s.state.location.owner === 'shared' ? 'in a OneDrive shared with you' : 'in your OneDrive'}
+                </p>
+              ) : null}
               <div className="actions">
                 <button className="btn primary" disabled={s.phase === 'syncing'} onClick={() => syncNow()}>
                   {s.phase === 'syncing' ? 'Syncing…' : 'Sync now'}
@@ -134,6 +149,7 @@ export function SyncSettings() {
                   Stop syncing on this device
                 </button>
               </div>
+              {s.state.location?.owner === 'me' ? <Access loc={s.state.location} /> : null}
             </>
           )}
         </>
@@ -144,9 +160,20 @@ export function SyncSettings() {
         </p>
       ) : null}
 
+      {pickShared ? (
+        <SharedPicker
+          onClose={() => setPickShared(false)}
+          onPick={(l) => {
+            setPickShared(false);
+            setShared(l);
+            setMode('connect');
+          }}
+        />
+      ) : null}
       {mode ? (
         <PassDialog
           mode={mode}
+          sharedName={mode === 'connect' ? shared?.name : undefined}
           busy={busy}
           onClose={() => setMode(null)}
           onSubmit={async (a, b) => {
@@ -156,7 +183,7 @@ export function SyncSettings() {
                 const r = await createRemote(a);
                 setRecovery(r.recovery);
               } else if (mode === 'connect') {
-                await connectDevice(a);
+                await connectDevice(a, shared ?? undefined);
                 toast('Connected: this device now has the OneDrive data');
               } else if (mode === 'unlock') await unlockDevice(a);
               else {
@@ -193,7 +220,7 @@ export function SyncSettings() {
   );
 }
 
-function PassDialog({ mode, busy, onClose, onSubmit }: { mode: 'create' | 'connect' | 'unlock' | 'change'; busy: boolean; onClose: () => void; onSubmit: (a: string, b?: string) => void }) {
+function PassDialog({ mode, busy, sharedName, onClose, onSubmit }: { mode: 'create' | 'connect' | 'unlock' | 'change'; busy: boolean; sharedName?: string; onClose: () => void; onSubmit: (a: string, b?: string) => void }) {
   const [a, setA] = useState('');
   const [b, setB] = useState('');
   const title = { create: 'Turn on sync', connect: 'Connect this device', unlock: 'Unlock sync', change: 'Change passphrase' }[mode];
@@ -215,6 +242,7 @@ function PassDialog({ mode, busy, onClose, onSubmit }: { mode: 'create' | 'conne
     >
       <div className="stack">
         {mode === 'create' ? <p className="tip">Your data on this device is encrypted and saved to OneDrive/Portfolio Manager. Choose a passphrase of at least 12 characters; a short sentence works well. You will get a recovery code next.</p> : null}
+        {mode === 'connect' && sharedName ? <p className="tip">Opening the shared folder <b>{sharedName}</b>. Enter the passphrase (or recovery code) that was chosen when sync was turned on.</p> : null}
         {mode === 'connect' ? <p className="notice">This device takes the portfolio from OneDrive. Anything already on this device is replaced, so download a backup first if it has data you want to keep.</p> : null}
         <Field label={mode === 'change' ? 'Current passphrase' : mode === 'create' ? 'Passphrase' : 'Passphrase or recovery code'}>
           <input className="input" type="password" autoComplete={mode === 'create' ? 'new-password' : 'current-password'} value={a} onChange={(e) => setA(e.target.value)} autoFocus />
@@ -227,5 +255,114 @@ function PassDialog({ mode, busy, onClose, onSubmit }: { mode: 'create' | 'conne
         {mode === 'create' && b && a !== b ? <p className="small muted">The two passphrases differ.</p> : null}
       </div>
     </Modal>
+  );
+}
+
+/** Pick a folder someone shared with this account: from "Shared with me", or by pasting the sharing link. */
+function SharedPicker({ onClose, onPick }: { onClose: () => void; onPick: (l: Location) => void }) {
+  const [list, setList] = useState<Location[] | null>(null);
+  const [link, setLink] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await f();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Open a shared portfolio" onClose={onClose} footer={<button className="btn" onClick={onClose}>Cancel</button>}>
+      <div className="stack">
+        <p className="tip">For when the portfolio lives in someone else's OneDrive and they shared the <i>Portfolio Manager</i> folder (or a folder that contains it) with this Microsoft account. Both of you then work on the same encrypted file.</p>
+        <div className="row wrap">
+          <button className="btn" disabled={busy} onClick={() => run(async () => setList(await sharedFolders()))}>
+            {busy && !list ? 'Looking…' : 'Find folders shared with me'}
+          </button>
+        </div>
+        {list ? (
+          list.length ? (
+            <div className="list">
+              {list.map((l) => (
+                <div className="list-row" key={l.driveId + l.folderId}>
+                  <div className="grow title">{l.name}</div>
+                  <button className="btn sm primary" onClick={() => onPick(l)}>
+                    Use this folder
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="small muted">No shared folders found for this account. Paste the sharing link from the invitation email instead.</p>
+          )
+        ) : null}
+        <Field label="Or paste the OneDrive sharing link">
+          <div className="row">
+            <input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://1drv.ms/f/…" />
+            <button className="btn" disabled={!link.trim() || busy} onClick={() => run(async () => onPick(await resolveShareLink(link)))}>
+              Use
+            </button>
+          </div>
+        </Field>
+        {err ? <p className="notice bad">{err}</p> : null}
+      </div>
+    </Modal>
+  );
+}
+
+/** Who can open the folder, for the account that owns it (as in Household Finance). */
+function Access({ loc }: { loc: Location }) {
+  const toast = useToast();
+  const [email, setEmail] = useState('');
+  const [perms, setPerms] = useState<Permission[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await f();
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const load = async () => setPerms((await permissions(loc)).value);
+  return (
+    <div className="stack" style={{ marginTop: 8 }}>
+      <h3 style={{ margin: 0 }}>Who has access</h3>
+      <div className="row wrap">
+        <input className="input" style={{ flex: '1 1 240px' }} type="email" placeholder="partner@outlook.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email to invite" />
+        <button className="btn" disabled={!email || busy} onClick={() => run(async () => { await invite(loc, email); setEmail(''); toast('Invitation sent'); await load(); })}>
+          Invite with edit access
+        </button>
+        <button className="btn ghost" disabled={busy} onClick={() => run(load)}>
+          Show access list
+        </button>
+      </div>
+      {perms ? (
+        <div className="list">
+          {perms.map((p) => (
+            <div className="list-row" key={p.id}>
+              <div className="grow">
+                <div className="title">{p.grantedToV2?.user?.displayName ?? p.grantedTo?.user?.displayName ?? (p.link ? 'Anyone with the link' : 'Link')}</div>
+                <div className="meta">
+                  {p.grantedToV2?.user?.email ?? ''} · {p.roles.join(', ')}
+                </div>
+              </div>
+              {!p.roles.includes('owner') ? (
+                <button className="btn sm danger" disabled={busy} onClick={() => run(async () => { await revoke(loc, p.id); await load(); toast('Access removed. Change the passphrase too if they knew it.'); })}>
+                  Remove access
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <p className="small muted">The person you invite signs in with their own Microsoft account and uses <b>Open a shared portfolio</b>. They also need the passphrase: the folder alone shows only encrypted files.</p>
+    </div>
   );
 }
