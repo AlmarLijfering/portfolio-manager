@@ -6,7 +6,7 @@ Sync keeps the portfolio identical on your devices through one encrypted file in
 
 **1. Microsoft app registration.** Reuse the Household Finance one:
 1. <https://entra.microsoft.com> → **App registrations** → *Household Finance* → **Authentication**.
-2. Under *Single-page application*, add the Portfolio Manager address as an extra redirect URI, exactly as the app shows it under Settings → OneDrive sync (e.g. `https://almarlijfering.github.io/portfolio-manager/` and, for local use, `http://localhost:5173/`). Save.
+2. Under *Single-page application*, add the Portfolio Manager address as an extra redirect URI, exactly as the app shows it under Settings → OneDrive sync (`https://portfolio.lijfering.eu/` and, for local use, `http://localhost:5173/`). Save.
 3. Copy the **Application (client) ID** from the Overview page.
 
 (Or create a new registration the same way as in Household Finance's SETUP.md: personal accounts only, SPA redirect URI, delegated `User.Read` and `Files.ReadWrite.All`, no secret.)
@@ -34,7 +34,7 @@ It is the same idea as the Household Finance download helper; if you already hav
 1. Sign in at <https://dash.cloudflare.com> (or create a free account).
 2. **Compute (Workers) → Workers & Pages → Create → Create Worker**, start from "Hello World", name it `portfolio-prices`, **Deploy**.
 3. **Edit code**, replace everything with `tools/price-helper/worker.js` from this folder, **Deploy**.
-   - If the app will live somewhere other than `https://almarlijfering.github.io` or `localhost`, add that address to `ALLOWED_ORIGINS` at the top.
+   - `ALLOWED_ORIGINS` at the top already lists `https://portfolio.lijfering.eu` and `localhost`. If the app ever moves to another address, add it there and deploy again.
 4. Copy the worker address, e.g. `https://portfolio-prices.your-name.workers.dev`. Opening it shows "Portfolio Manager price helper is running."
 5. In the app: **Settings → Price helper**, paste the address, **Save**, **Test**. Do this on each device.
 6. **Prices & FX → Refresh now.** ETFs fill in from Yahoo since the last workbook date; ROTX gets today's published NAV.
@@ -48,13 +48,17 @@ Everything still works:
 - ETFs: Prices & FX → Paste history, copying the table from the Yahoo history page (the link is next to each instrument), or Type a price.
 - ROTX: open BT's fund page in your own browser, copy the table, Paste history. Your ROTX buys also give the NAV of their day automatically.
 
-## Host it (optional, free)
+## Hosting at portfolio.lijfering.eu
 
-To use it on your phone or install it, host it like Household Finance:
+The app is published with GitHub Pages from <https://github.com/AlmarLijfering/portfolio-manager> at **https://portfolio.lijfering.eu**.
 
-1. Create a GitHub repository, e.g. `portfolio-manager`, and push this folder. `.gitignore` keeps `.xlsx` files and backups out, so no portfolio data is committed.
-2. The workflow in `.github/workflows/pages.yml` tests, builds and publishes it. In the repository: **Settings → Pages → Source: GitHub Actions**.
-3. Push to `main`. The app appears at `https://almarlijfering.github.io/portfolio-manager/`.
-4. Open it, import the workbook (or restore a backup from the local version), set the helper address.
+1. In the repository: **Settings → Pages → Source: GitHub Actions**, and **Custom domain: `portfolio.lijfering.eu`**, then tick **Enforce HTTPS** once the certificate is issued.
+2. At your DNS provider for `lijfering.eu`: a `CNAME` record `portfolio` → `almarlijfering.github.io`.
+3. Push to `main`. `.github/workflows/pages.yml` tests, builds (served from the domain root, `BASE_PATH: /`) and publishes it. `public/CNAME` holds the domain as well. `.gitignore` keeps `.xlsx` files and backups out, so no portfolio data is committed.
+4. Open the site, import the workbook (or connect to OneDrive), set the helper address.
 
-Data stays per device and browser. Move it between devices with **Settings → Download backup / Restore backup**.
+Each address (localhost, the custom domain) is a separate browser storage area. With OneDrive sync on, every one of them gets the same data; without it, move data with **Settings → Download backup / Restore backup**.
+
+Two things outside this folder must know the address:
+- **Microsoft app registration:** SPA redirect URI `https://portfolio.lijfering.eu/` (see OneDrive sync above).
+- **Price helper:** `https://portfolio.lijfering.eu` in `ALLOWED_ORIGINS` (already in `worker.js`; paste it into the Cloudflare worker again and deploy).
