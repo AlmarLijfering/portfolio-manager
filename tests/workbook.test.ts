@@ -13,7 +13,8 @@ describe.skipIf(!has)('Portfolio Manager.xlsx reproduces the workbook', async ()
     const r = await importWorkbook(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
     return { r, p: new Portfolio(r, { tradePrices: false }) };
   };
-  const ready = load();
+  // the body of a skipped describe still runs when tests are collected: only read the file when it is there
+  const ready = has ? load() : (null as never);
 
   it('reads every input', async () => {
     const { r } = await ready;
