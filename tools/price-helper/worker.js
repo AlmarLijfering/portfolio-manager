@@ -15,7 +15,7 @@
 //
 // Setup: SETUP.md, section "Price helper".
 
-const ALLOWED_ORIGINS = ['https://almarlijfering.github.io', 'http://localhost:5173', 'http://localhost:4173'];
+const ALLOWED_ORIGINS = ['https://portfolio.lijfering.eu', 'https://almarlijfering.github.io', 'http://localhost:5173', 'http://localhost:4173'];
 const ONEDRIVE_HOSTS = /(^|\.)(microsoftpersonalcontent\.com|1drv\.com|sharepoint\.com|onedrive\.live\.com)$/i;
 const ALLOWED_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com', 'www.zf.ro', 'data-api.ecb.europa.eu', 'www.bursa.ro', 'www.btassetmanagement.ro'];
 
