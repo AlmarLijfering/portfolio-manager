@@ -10,6 +10,7 @@ import Transactions from './pages/Transactions';
 import Performance from './pages/Performance';
 import Income from './pages/Income';
 import Allocation from './pages/Allocation';
+import PriceHistory from './pages/PriceHistory';
 import Prices from './pages/Prices';
 import Instruments from './pages/Instruments';
 import Settings from './pages/Settings';
@@ -57,6 +58,7 @@ export const MENU = [
   { to: '/allocation', name: 'Allocation', icon: 'pie' },
   { to: '/income', name: 'Income & events', icon: 'calendar' },
   { sep: true },
+  { to: '/history', name: 'Price history', icon: 'chart' },
   { to: '/prices', name: 'Prices & FX', icon: 'refresh' },
   { to: '/instruments', name: 'Instruments', icon: 'tag' },
   { to: '/settings', name: 'Settings', icon: 'settings' }
@@ -183,6 +185,7 @@ export default function App() {
                 <Route path="/performance" element={<Performance />} />
                 <Route path="/allocation" element={<Allocation />} />
                 <Route path="/income" element={<Income />} />
+                <Route path="/history" element={<PriceHistory />} />
                 <Route path="/prices" element={<Prices />} />
                 <Route path="/instruments" element={<Instruments />} />
                 <Route path="/settings" element={<Settings />} />

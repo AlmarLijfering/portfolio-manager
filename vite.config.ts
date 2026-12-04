@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 // BASE_PATH lets the same build run at a domain root or under /repo-name/ on GitHub Pages.
 export default defineConfig({
   base: process.env.BASE_PATH || './',
+  // older Macs and iPads keep an older Safari: compile down so Safari 14+ can run the app
+  build: { target: ['es2020', 'safari14', 'chrome87', 'edge88', 'firefox78'] },
   plugins: [
     react(),
     VitePWA({

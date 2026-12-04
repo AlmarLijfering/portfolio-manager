@@ -60,7 +60,7 @@ export async function importWorkbook(data: ArrayBuffer): Promise<ImportResult> {
   const sheet = (name: string) => wb.worksheets.find((w) => w.name.toLowerCase() === name.toLowerCase());
 
   // ---- Setup: label in A, value in B ----
-  const settings: Settings = structuredClone(DEFAULT_SETTINGS);
+  const settings: Settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   const setup = sheet('Setup');
   if (setup) {
     setup.eachRow((row) => {

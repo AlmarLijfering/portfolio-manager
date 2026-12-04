@@ -205,3 +205,45 @@ table.t td.pos-cell {
 table.t td.neg-cell {
   color: var(--plum);
 }
+
+/* price history */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line, #d9dfdc);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  color: inherit;
+}
+.pick-chip.on {
+  background: #fff;
+  border-color: currentColor;
+  font-weight: 550;
+}
+.pick-chip .swatch {
+  border: 2px solid;
+  border-radius: 50%;
+}
+.chart-tip {
+  background: #fff;
+  border: 1px solid #d9dfdc;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  min-width: 220px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+.chart-tip .tip-date {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
