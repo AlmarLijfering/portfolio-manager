@@ -25,6 +25,8 @@ export function parsePasted(text: string, column = 1): { points: Point[]; skippe
     if (cells.length < 2) cells = line.split(/\s{1,}/).filter(Boolean);
     // "2026-12-02,67.415" (CSV with dot decimals)
     if (cells.length < 2 && /^\d{4}-\d{2}-\d{2},/.test(line)) cells = line.split(',');
+    // comma-separated files: "02.12.2026,67.4150" or with quotes "02.12.2026","67,4150"
+    else if (cells.length < 2 && line.includes(',')) cells = splitCsv(line).map((c) => c.trim()).filter(Boolean);
     let date: ISODate | null = null;
     const nums: number[] = [];
     for (const c of cells) {

@@ -102,15 +102,31 @@ export default function Performance() {
     return out;
   }, [p, ccy, d]);
 
-  const bars = useMemo(() => {
-    if (step === 'year') return years.map((y) => ({ key: y.name, gain: y.gain }));
-    const out: Array<{ key: string; gain: number }> = [];
-    for (let m = monthStart(p.start); m <= d; m = addMonths(m, 1)) {
-      const b = monthEnd(m) > d ? d : monthEnd(m);
-      out.push({ key: m, gain: p.period(m < p.start ? p.start : m, b, ccy).gain });
-    }
-    return out.slice(-24);
-  }, [p, ccy, d, step, years]);
+  const [fund, setFund] = useState<string>(''); // '' = whole portfolio
+  const [allRows, setAllRows] = useState(false);
+  const funds = useMemo(() => p.instruments.filter((i) => p.txs.some((t) => t.instrumentId === i.id)), [p]);
+  const fundName = fund ? p.byId.get(fund)?.name ?? fund : 'Whole portfolio';
+  const steps = useMemo(() => {
+    const out: Array<{ key: string; label: string; a: ISODate; b: ISODate }> = [];
+    if (step === 'year') for (const y of years) out.push({ key: y.name, label: y.name, a: y.first, b: y.last });
+    else
+      for (let m = monthStart(p.start); m <= d; m = addMonths(m, 1))
+        out.push({ key: m, label: monthLabel(m), a: m < p.start ? p.start : m, b: monthEnd(m) > d ? d : monthEnd(m) });
+    return step === 'month' ? out.slice(-24) : out;
+  }, [p, d, step, years]);
+  const rowsPer = useMemo(
+    () =>
+      steps.map((x) => {
+        if (!fund) {
+          const r = p.period(x.a, x.b, ccy);
+          return { ...x, start: r.opening, net: r.netAdded, income: null as number | null, end: r.closing, gain: r.gain, pct: r.twr };
+        }
+        const r = p.instrumentPeriod(fund, x.a, x.b, ccy);
+        return { ...x, start: r.startV, net: r.bought - r.sold, income: r.income as number | null, end: r.endV, gain: r.profit, pct: r.pct };
+      }),
+    [p, ccy, steps, fund]
+  );
+  const bars = rowsPer.map((r) => ({ key: r.key, gain: r.gain }));
 
   const [year, setYear] = useState(d.slice(0, 4));
   const perInstrument = useMemo(() => {
@@ -125,7 +141,87 @@ export default function Performance() {
   return (
     <>
       <PageHead title="Performance" sub={`Returns in ${ccy}. Switch currency at the bottom of the menu.`} />
-      <PeriodTable rows={custom ? [...periods, custom] : periods} ccy={ccy} />
+      <div className="panel">
+        <div className="section-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <h2>
+            {fund ? 'Profit' : 'Gain'} per {step} · {fundName}
+          </h2>
+          <div className="row wrap" style={{ gap: 12 }}>
+            <select className="input" style={{ width: 'auto' }} value={fund} onChange={(e) => setFund(e.target.value)} aria-label="Fund">
+              <option value="">Whole portfolio</option>
+              {funds.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.id} · {i.name}
+                </option>
+              ))}
+            </select>
+            <Seg value={step} options={[['month', 'Months'], ['year', 'Years']]} onChange={setStep} />
+          </div>
+        </div>
+        <GainBars data={bars} ccy={ccy} label={step === 'month' ? (k) => monthLabel(k) : undefined} />
+        <div className="table-wrap" style={{ marginTop: 12 }}>
+          <table className="t">
+            <thead>
+              <tr>
+                <th>{step === 'month' ? 'Month' : 'Year'}</th>
+                <th className="r">{fund ? 'Value at start' : 'Opening'}</th>
+                <th className="r">{fund ? 'Bought − sold' : 'Money added'}</th>
+                {fund ? <th className="r">Income</th> : null}
+                <th className="r">{fund ? 'Value at end' : 'Closing'}</th>
+                <th className="r">{fund ? 'Profit' : 'Gain'}</th>
+                <th className="r" title={fund ? 'Profit ÷ (value at start + bought)' : 'Time-weighted return'}>
+                  Return
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...rowsPer].reverse().slice(0, allRows ? undefined : 12).map((r) => (
+                <tr key={r.key}>
+                  <td>{r.label}</td>
+                  <td className="r">
+                    <Money v={r.start} />
+                  </td>
+                  <td className="r">
+                    <Money v={r.net} />
+                  </td>
+                  {fund ? (
+                    <td className="r">
+                      <Money v={r.income} />
+                    </td>
+                  ) : null}
+                  <td className="r">
+                    <Money v={r.end} />
+                  </td>
+                  <td className="r">
+                    <Money v={r.gain} sign tone />
+                  </td>
+                  <td className="r">
+                    <Pct v={r.pct} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {rowsPer.length > 12 ? (
+          <button className="btn sm ghost" style={{ marginTop: 8 }} onClick={() => setAllRows(!allRows)}>
+            {allRows ? 'Show the last 12' : `Show all ${rowsPer.length}`}
+          </button>
+        ) : null}
+        <p className="tip">
+          {fund
+            ? `For one fund: profit = value at end − value at start − (bought − sold) + income, in ${ccy} at each date's rate.`
+            : `Whole portfolio: gain = closing − opening − money added; return is time-weighted.`}{' '}
+          {step === 'month' ? 'The last 24 months.' : ''}
+        </p>
+      </div>
+
+      <div className="section">
+        <div className="section-head">
+          <h2>Key periods</h2>
+        </div>
+        <PeriodTable rows={custom ? [...periods, custom] : periods} ccy={ccy} />
+      </div>
       <div className="row wrap" style={{ marginTop: 12, gap: 12 }}>
         <Field label="Custom period from">
           <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -133,14 +229,6 @@ export default function Performance() {
         <Field label="to">
           <input className="input" type="date" value={to} max={d} onChange={(e) => setTo(e.target.value)} />
         </Field>
-      </div>
-
-      <div className="section panel">
-        <div className="section-head">
-          <h2>Gain per {step}</h2>
-          <Seg value={step} options={[['month', 'Months'], ['year', 'Years']]} onChange={setStep} />
-        </div>
-        <GainBars data={bars} ccy={ccy} label={step === 'month' ? (k) => monthLabel(k) : undefined} />
       </div>
 
       <div className="section">

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { usePortfolio } from '../lib/usePortfolio';
-import { allocation, splitNewMoney } from '../lib/calc/analytics';
+import { allocation, splitNewMoney, TYPE_COLOURS, type AllocBy } from '../lib/calc/analytics';
 import { classColour } from '../lib/defaults';
 import { saveSettings } from '../lib/db';
 import { fmtPct, today } from '../lib/util';
@@ -11,7 +11,7 @@ import type { Target } from '../lib/types';
 export default function Allocation() {
   const { p, ccy, settings } = usePortfolio();
   const toast = useToast();
-  const [by, setBy] = useState<'class' | 'instrument' | 'currency'>('class');
+  const [by, setBy] = useState<AllocBy>('type');
   const v = useMemo(() => p.valuation(today(), ccy), [p, ccy]);
   const slices = useMemo(() => allocation(v, by, settings.targets), [v, by, settings.targets]);
   const classSlices = useMemo(() => allocation(v, 'class', settings.targets), [v, settings.targets]);
@@ -40,7 +40,7 @@ export default function Allocation() {
   return (
     <>
       <PageHead title="Allocation" sub={`How your ${new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 }).format(v.total)} ${ccy} is spread, and how far it is from the mix you chose.`}>
-        <Seg value={by} options={[['class', 'Asset class'], ['instrument', 'Instrument'], ['currency', 'Currency']]} onChange={setBy} />
+        <Seg<AllocBy> value={by} options={[['type', 'Type'], ['class', 'Asset class'], ['instrument', 'Instrument'], ['currency', 'Currency']]} onChange={setBy} />
       </PageHead>
 
       <div className="grid-2">
@@ -48,7 +48,7 @@ export default function Allocation() {
           <table className="t">
             <thead>
               <tr>
-                <th>{by === 'class' ? 'Asset class' : by === 'instrument' ? 'Instrument' : 'Currency'}</th>
+                <th>{by === 'type' ? 'Type' : by === 'class' ? 'Asset class' : by === 'instrument' ? 'Instrument' : 'Currency'}</th>
                 <th className="r">Value</th>
                 <th className="r">Weight</th>
                 {by === 'class' && hasTargets ? (
@@ -65,7 +65,7 @@ export default function Allocation() {
                 return (
                   <tr key={s.key}>
                     <td>
-                      <i className="swatch" style={{ background: by === 'class' ? classColour(s.key, i) : ['#2f6b4f', '#3c6e91', '#7a3b5e', '#c8921a', '#7fb89a', '#5b8fb0', '#a0607f', '#8a7b6a'][i % 8], marginRight: 8 }} />
+                      <i className="swatch" style={{ background: by === 'type' ? TYPE_COLOURS[s.key] ?? TYPE_COLOURS.Other : by === 'class' ? classColour(s.key, i) : ['#2f6b4f', '#3c6e91', '#7a3b5e', '#c8921a', '#7fb89a', '#5b8fb0', '#a0607f', '#8a7b6a'][i % 8], marginRight: 8 }} />
                       {by === 'instrument' ? p.byId.get(s.key)?.name ?? s.key : s.key}
                     </td>
                     <td className="r">
@@ -93,7 +93,8 @@ export default function Allocation() {
           </table>
         </div>
         <div className="panel">
-          <Donut data={slices.map((s, i) => ({ key: by === 'instrument' ? p.byId.get(s.key)?.name ?? s.key : s.key, value: s.value, colour: by === 'class' ? classColour(s.key, i) : ['#2f6b4f', '#3c6e91', '#7a3b5e', '#c8921a', '#7fb89a', '#5b8fb0', '#a0607f', '#8a7b6a'][i % 8] }))} height={260} />
+          <Donut data={slices.map((s, i) => ({ key: by === 'instrument' ? p.byId.get(s.key)?.name ?? s.key : s.key, value: s.value, colour: by === 'type' ? TYPE_COLOURS[s.key] ?? TYPE_COLOURS.Other : by === 'class' ? classColour(s.key, i) : ['#2f6b4f', '#3c6e91', '#7a3b5e', '#c8921a', '#7fb89a', '#5b8fb0', '#a0607f', '#8a7b6a'][i % 8] }))} height={260} />
+          {by === 'type' ? <p className="tip">ETFs are the exchange-traded equity funds, Gold the gold ETC, Bonds the state bonds (with accrued coupon), Index funds the BT Index Romania ROTX fund.</p> : null}
           {by === 'currency' ? <p className="tip">By the currency each instrument is priced in. The S&amp;P 500 and MSCI World ETFs you hold are EUR-hedged, so EUR is their real currency exposure.</p> : null}
         </div>
       </div>

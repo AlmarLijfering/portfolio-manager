@@ -149,6 +149,10 @@ export class Portfolio {
     const r = lastOnOrBefore(this.fxs, date);
     return r ? { rate: r.rate, date: r.date } : null;
   }
+  /** Every stored EUR/RON rate, oldest first. */
+  fxSeries(): FxRate[] {
+    return this.fxs;
+  }
   latestFx() {
     return this.fxs.length ? this.fxs[this.fxs.length - 1] : null;
   }

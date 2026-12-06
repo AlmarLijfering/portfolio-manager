@@ -1,4 +1,4 @@
-import type { Ccy, ISODate, Target } from '../types';
+import type { Ccy, ISODate, Instrument, Target } from '../types';
 import { INCOME } from '../types';
 import { addDays, addMonths, addYears, daysBetween, monthEnd, monthStart, sum, today } from '../util';
 import type { Portfolio, Valuation } from './engine';
@@ -12,11 +12,23 @@ export interface Slice {
   drift?: number;
 }
 
-export function allocation(v: Valuation, by: 'class' | 'instrument' | 'currency', targets: Target[] = []): Slice[] {
+/** The simple split used on the Overview: ETFs, Gold, Bonds, Index funds and Cash. */
+export const TYPE_GROUPS = ['ETFs', 'Gold', 'Bonds', 'Index funds', 'Cash'] as const;
+export const TYPE_COLOURS: Record<string, string> = { ETFs: '#3c6e91', Gold: '#b8860b', Bonds: '#c8921a', 'Index funds': '#7a3b5e', Cash: '#9aa6a0', Other: '#8a7b6a' };
+export function typeGroup(i: Instrument): string {
+  if (i.assetClass === 'Gold' || /gold/i.test(i.name)) return 'Gold';
+  if (i.kind === 'Bond' || /bond/i.test(i.assetClass)) return 'Bonds';
+  if (i.kind === 'Fund') return 'Index funds';
+  if (i.kind === 'ETF' || i.kind === 'Stock') return 'ETFs';
+  return 'Other';
+}
+
+export type AllocBy = 'type' | 'class' | 'instrument' | 'currency';
+export function allocation(v: Valuation, by: AllocBy, targets: Target[] = []): Slice[] {
   const m = new Map<string, number>();
   const add = (k: string, x: number) => m.set(k, (m.get(k) ?? 0) + x);
   for (const h of v.holdings) {
-    const k = by === 'class' ? h.instrument.assetClass : by === 'instrument' ? h.instrument.id : h.instrument.currency;
+    const k = by === 'type' ? typeGroup(h.instrument) : by === 'class' ? h.instrument.assetClass : by === 'instrument' ? h.instrument.id : h.instrument.currency;
     add(k, h.value ?? 0);
   }
   if (Math.abs(v.cashValue) > 0.005) {

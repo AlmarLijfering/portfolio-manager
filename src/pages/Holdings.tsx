@@ -19,6 +19,7 @@ export default function Holdings() {
   const [showClosed, setShowClosed] = useState(false);
   const v = useMemo(() => p.valuation(d, ccy), [p, ccy, d]);
   const costs = useMemo(() => p.costs(d), [p, d]);
+  const all = useMemo(() => p.period(p.start, d, ccy), [p, ccy, d]);
   const rows = v.holdings
     .map((h) => {
       const c = costs.get(h.instrument.id);
@@ -30,7 +31,7 @@ export default function Holdings() {
     })
     .sort((a, b) => (b.h.value ?? 0) - (a.h.value ?? 0));
   const closed = [...costs.values()].filter((c) => !v.holdings.some((h) => h.instrument.id === c.instrumentId));
-  const tot = rows.reduce((s, r) => ({ value: s.value + (r.h.value ?? 0), cost: s.cost + r.cost, unreal: s.unreal + (r.unreal ?? 0), income: s.income + r.income, total: s.total + (r.total ?? 0) }), { value: 0, cost: 0, unreal: 0, income: 0, total: 0 });
+  const tot = rows.reduce((s, r) => ({ value: s.value + (r.h.value ?? 0), cost: s.cost + r.cost, unreal: s.unreal + (r.unreal ?? 0), income: s.income + r.income + r.realised, total: s.total + (r.total ?? 0) }), { value: 0, cost: 0, unreal: 0, income: 0, total: 0 });
 
   return (
     <>
@@ -38,17 +39,17 @@ export default function Holdings() {
         <RefreshButton />
       </PageHead>
       <div className="kpis">
-        <Kpi label="Invested value">
-          <Money v={v.investedValue} cur={ccy} />
+        <Kpi label="Portfolio value" sub={`Holdings ${fmtMoney(v.investedValue)} + cash ${fmtMoney(v.cashValue)}`}>
+          <Money v={v.total} cur={ccy} />
         </Kpi>
-        <Kpi label="Cost of what you hold">
-          <Money v={tot.cost} cur={ccy} />
+        <Kpi label="Money put in" sub="Opening capital + savings − withdrawals">
+          <Money v={all.netAdded} cur={ccy} />
         </Kpi>
-        <Kpi label="Unrealised gain" sub={<Pct v={tot.cost ? tot.unreal / tot.cost : null} />}>
+        <Kpi label="Total gain" sub={<><Pct v={all.netAdded ? all.gain / all.netAdded : null} /> on money put in</>}>
+          <Money v={all.gain} sign tone cur={ccy} />
+        </Kpi>
+        <Kpi label="Unrealised gain" sub={<><Pct v={tot.cost ? tot.unreal / tot.cost : null} /> on cost of holdings {fmtMoney(tot.cost)}</>}>
           <Money v={tot.unreal} sign tone cur={ccy} />
-        </Kpi>
-        <Kpi label="Cash" sub={`${fmtMoney(v.cash.RON)} RON · ${fmtMoney(v.cash.EUR)} EUR`}>
-          <Money v={v.cashValue} cur={ccy} />
         </Kpi>
       </div>
 
@@ -60,8 +61,8 @@ export default function Holdings() {
               <th className="r">Units / face</th>
               <th className="r">Price</th>
               <th className="r">Value</th>
-              <th className="r">Weight</th>
-              <th className="r">Cost</th>
+              <th className="r" title="Share of the portfolio value, cash included">% of portfolio</th>
+              <th className="r" title="What you paid for the units you still hold (average cost)">Cost</th>
               <th className="r">Unrealised</th>
               <th className="r">Income</th>
               <th className="r">Total return</th>
@@ -116,9 +117,17 @@ export default function Holdings() {
                 </td>
                 <td className="r">
                   <Money v={income + realised} />
+                  {income + realised ? (
+                    <div className="code">
+                      <Pct v={cost ? (income + realised) / cost : null} />
+                    </div>
+                  ) : null}
                 </td>
                 <td className="r">
                   <Money v={total} sign tone />
+                  <div className="code">
+                    <Pct v={cost && total != null ? total / cost : null} />
+                  </div>
                 </td>
               </tr>
             ))}
@@ -154,19 +163,28 @@ export default function Holdings() {
               </td>
               <td className="r">
                 <Money v={tot.unreal} sign tone />
+                <div className="code">
+                  <Pct v={tot.cost ? tot.unreal / tot.cost : null} />
+                </div>
               </td>
               <td className="r">
                 <Money v={tot.income} />
+                <div className="code">
+                  <Pct v={tot.cost ? tot.income / tot.cost : null} />
+                </div>
               </td>
               <td className="r">
                 <Money v={tot.total} sign tone />
+                <div className="code">
+                  <Pct v={tot.cost ? tot.total / tot.cost : null} />
+                </div>
               </td>
             </tr>
           </tfoot>
         </table>
       </div>
       <p className="tip" style={{ marginTop: 8 }}>
-        Cost uses the average-cost method. Income column = coupons, dividends and realised gains on sales. Total return = unrealised + income. All in {ccy}, so for EUR funds bought with RON (and the other way round) it includes the exchange-rate effect.
+        Cost uses the average-cost method. Income column = coupons, dividends and realised gains on sales. Percentages under Unrealised, Income and Total return are on the cost of that holding; the total row's on the cost of all holdings. Total return = unrealised + income. Money put in (top) is what you added overall, cash included, so total gain = portfolio value − money put in. All in {ccy}, so for EUR funds bought with RON (and the other way round) it includes the exchange-rate effect.
       </p>
 
       {closed.length ? (

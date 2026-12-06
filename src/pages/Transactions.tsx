@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { usePortfolio } from '../lib/usePortfolio';
 import { TX_TYPES, type TxType } from '../lib/types';
 import { fmtDate, fmtQty } from '../lib/util';
@@ -11,7 +12,8 @@ export default function Transactions() {
   const openTx = useTxEditor();
   const [year, setYear] = useState('');
   const [type, setType] = useState<TxType | ''>('');
-  const [inst, setInst] = useState('');
+  const [params] = useSearchParams();
+  const [inst, setInst] = useState(params.get('instrument') ?? '');
   const [q, setQ] = useState('');
   const years = [...new Set(p.txs.map((t) => t.date.slice(0, 4)))].sort().reverse();
   const rows = useMemo(

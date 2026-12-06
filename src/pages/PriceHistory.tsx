@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { usePortfolio } from '../lib/usePortfolio';
 import type { Portfolio } from '../lib/calc/engine';
@@ -9,7 +10,7 @@ import { Empty, Field, Icon, PageHead, Seg } from '../components/ui';
 const COLOURS = ['#3c6e91', '#c8921a', '#2f6b4f', '#8a4f9e', '#b5523b', '#4a8c8c', '#6b5e4a', '#d16d9e'];
 const BUY = '#2f8a57';
 const SELL = '#c0392b';
-const SRC: Record<string, string> = { manual: 'typed', paste: 'pasted', workbook: 'workbook', yahoo: 'Yahoo', zf: 'ZF.ro', trade: 'your trade' };
+const SRC: Record<string, string> = { manual: 'typed', paste: 'pasted', workbook: 'workbook', yahoo: 'Yahoo', zf: 'ZF.ro', trade: 'your trade', ecb: 'ECB', import: 'file import' };
 const TRADE_TYPES = ['Buy', 'Sell', 'Opening holding'] as const;
 
 type Range = '3M' | '6M' | 'YTD' | '1Y' | '3Y' | 'START' | 'ALL';
@@ -48,7 +49,10 @@ export default function PriceHistory() {
   const d = today();
   const list = useMemo(() => charted(p), [p]);
   const held = useMemo(() => p.positions(d).units, [p, d]);
+  const [params] = useSearchParams();
+  const want = params.get('id');
   const [sel, setSel] = useState<string[]>(() => {
+    if (want && list.some((i) => i.id === want)) return [want];
     const h = list.filter((i) => (held.get(i.id) ?? 0) > 0).map((i) => i.id);
     return h.length ? h.slice(0, 1) : list.slice(0, 1).map((i) => i.id);
   });
@@ -57,8 +61,11 @@ export default function PriceHistory() {
   const [showTrades, setShowTrades] = useState(true);
   const mode: Mode = modeChoice ?? (sel.length > 1 ? 'pct' : 'price');
   const from = rangeStart(range, p.start, d);
-  const [tableId, setTableId] = useState<string | null>(null);
-  const tId = tableId && list.some((i) => i.id === tableId) ? tableId : sel[0] ?? list[0]?.id;
+  const [tableId, setTableId] = useState<string | null>(want);
+  const tId = tableId === 'FX' || (tableId && list.some((i) => i.id === tableId)) ? tableId! : sel[0] ?? list[0]?.id;
+  useEffect(() => {
+    if (want === 'FX') document.getElementById('table')?.scrollIntoView();
+  }, [want]);
 
   if (!list.length) return <Empty title="No prices stored yet">Import the workbook or refresh prices first.</Empty>;
 
@@ -260,59 +267,94 @@ function PctLine({ v, fmt }: { v: unknown; fmt: (v: number) => string }) {
 
 // ---------- table ----------
 
+type TableRow = { date: ISODate; close: number; source: string; change: number | null; trades: Tx[] };
+
+/** The stored prices of one instrument, or the EUR/RON rates (id 'FX'), as a table. */
 function PriceTable({ p, id, ids, from, onPick }: { p: Portfolio; id: string; ids: Instrument[]; from: ISODate; onPick: (id: string) => void }) {
-  const inst = p.byId.get(id)!;
-  const [all, setAll] = useState(false);
+  const fx = id === 'FX';
+  const inst = fx ? null : p.byId.get(id)!;
+  const unit = fx ? 'RON per EUR' : inst!.currency;
+  const [scope, setScope] = useState<string>('period'); // 'period' | 'all' | a year
+  const [order, setOrder] = useState<'new' | 'old'>('new');
   const [limit, setLimit] = useState(60);
+  const series: Array<{ date: ISODate; close: number; source: string }> = useMemo(
+    () => (fx ? p.fxSeries().map((r) => ({ date: r.date, close: r.rate, source: r.source })) : p.priceSeries(id)),
+    [p, id, fx]
+  );
+  const years = useMemo(() => [...new Set(series.map((x) => x.date.slice(0, 4)))].sort().reverse(), [series]);
   const rows = useMemo(() => {
-    const series = p.priceSeries(id);
     const trades = new Map<ISODate, Tx[]>();
-    for (const t of tradesOf(p, id)) trades.set(t.date, [...(trades.get(t.date) ?? []), t]);
-    const out: Array<Price & { change: number | null; trades: Tx[] }> = series.map((x, i) => ({ ...x, change: i ? x.close / series[i - 1].close - 1 : null, trades: trades.get(x.date) ?? [] }));
-    return out.filter((x) => all || x.date >= from).reverse();
-  }, [p, id, from, all]);
+    if (!fx) for (const t of tradesOf(p, id)) trades.set(t.date, [...(trades.get(t.date) ?? []), t]);
+    const out: TableRow[] = series.map((x, i) => ({ ...x, change: i ? x.close / series[i - 1].close - 1 : null, trades: trades.get(x.date) ?? [] }));
+    const kept = out.filter((x) => (scope === 'all' ? true : scope === 'period' ? x.date >= from : x.date.startsWith(scope)));
+    return order === 'new' ? kept.reverse() : kept;
+  }, [p, id, fx, series, from, scope, order]);
+  const name = fx ? 'EUR/RON (ECB reference rate)' : inst!.name;
 
   const csv = () => {
-    const lines = ['Date;Close;Currency;Change;Source;Trades'];
-    for (const r of [...rows].reverse())
-      lines.push([r.date, String(r.close).replace('.', ','), inst.currency, r.change == null ? '' : (r.change * 100).toFixed(2).replace('.', ',') + '%', SRC[r.source] ?? r.source, r.trades.map((t) => `${t.type} ${t.quantity ?? ''}`.trim()).join(' / ')].join(';'));
-    download(`${id} prices.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+    const lines = [`Date;${fx ? 'Rate' : 'Close'};Unit;Change;Source;Trades`];
+    for (const r of rows)
+      lines.push([r.date, String(r.close).replace('.', ','), unit, r.change == null ? '' : (r.change * 100).toFixed(2).replace('.', ',') + '%', SRC[r.source] ?? r.source, r.trades.map((t) => `${t.type} ${t.quantity ?? ''}`.trim()).join(' / ')].join(';'));
+    download(`${fx ? 'EUR-RON rates' : id + ' prices'}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   };
 
   return (
-    <div className="section panel stack">
+    <div className="section panel stack" id="table">
       <div className="row wrap" style={{ justifyContent: 'space-between', gap: 12 }}>
-        <h2 style={{ margin: 0 }}>Stored prices</h2>
+        <h2 style={{ margin: 0 }}>Stored {fx ? 'rates' : 'prices'}</h2>
         <div className="row wrap" style={{ gap: 12 }}>
-          <Field label="Instrument">
-            <select className="input" value={id} onChange={(e) => onPick(e.target.value)}>
+          <Field label="Show">
+            <select className="input" value={id} onChange={(e) => (onPick(e.target.value), setLimit(60))}>
               {ids.map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.id} · {i.name}
                 </option>
               ))}
+              <option value="FX">EUR/RON · exchange rate</option>
             </select>
           </Field>
-          <label className="row small" style={{ gap: 6, alignSelf: 'end', paddingBottom: 8 }}>
-            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> All dates, not only the period
-          </label>
+          <Field label="Dates">
+            <select className="input" value={scope} onChange={(e) => (setScope(e.target.value), setLimit(60))}>
+              <option value="period">The chart's period</option>
+              <option value="all">All dates</option>
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Order">
+            <Seg<'new' | 'old'>
+              value={order}
+              onChange={setOrder}
+              ariaLabel="Order"
+              options={[
+                ['new', 'Newest first'],
+                ['old', 'Oldest first']
+              ]}
+            />
+          </Field>
           <button className="btn" style={{ alignSelf: 'end' }} onClick={csv}>
             <Icon name="download" /> CSV
           </button>
         </div>
       </div>
       <p className="tip">
-        {rows.length.toLocaleString('en-GB')} prices for {inst.name} in {inst.currency}, newest first. Where two sources gave a price for the same day, the one used is shown (typed beats pasted beats workbook beats automatic beats your trade price).
+        {rows.length.toLocaleString('en-GB')} {fx ? 'rates' : 'prices'} for {name}, in {unit}.{' '}
+        {fx
+          ? 'Every transaction is converted at the rate of its own date (or the rate you typed on it).'
+          : 'Where two sources gave a price for the same day, the one used is shown (typed beats pasted beats workbook beats automatic beats your trade price).'}
       </p>
       <div className="table-wrap">
         <table className="t">
           <thead>
             <tr>
               <th>Date</th>
-              <th className="r">Close / NAV</th>
+              <th className="r">{fx ? 'RON per EUR' : 'Close / NAV'}</th>
               <th className="r">Change</th>
               <th>Source</th>
-              <th>Your trades</th>
+              {fx ? null : <th>Your trades</th>}
             </tr>
           </thead>
           <tbody>
@@ -324,13 +366,15 @@ function PriceTable({ p, id, ids, from, onPick }: { p: Portfolio; id: string; id
                 <td>
                   <span className="src">{SRC[r.source] ?? r.source}</span>
                 </td>
-                <td>
-                  {r.trades.map((t) => (
-                    <div key={t.id} className="small" style={{ color: t.type === 'Sell' ? SELL : BUY }}>
-                      {t.type === 'Sell' ? '▼' : '▲'} {t.type} {t.quantity ? fmtQty(t.quantity) : ''}
-                    </div>
-                  ))}
-                </td>
+                {fx ? null : (
+                  <td>
+                    {r.trades.map((t) => (
+                      <div key={t.id} className="small" style={{ color: t.type === 'Sell' ? SELL : BUY }}>
+                        {t.type === 'Sell' ? '▼' : '▲'} {t.type} {t.quantity ? fmtQty(t.quantity) : ''}
+                      </div>
+                    ))}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

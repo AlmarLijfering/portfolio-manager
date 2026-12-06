@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePortfolio } from '../lib/usePortfolio';
-import { allocation, health, history, upcoming } from '../lib/calc/analytics';
+import { allocation, health, history, upcoming, TYPE_COLOURS, type Slice } from '../lib/calc/analytics';
 import { fmtDate, fmtMoney, today } from '../lib/util';
 import { Icon, Kpi, Money, PageHead, Pct, useToast } from '../components/ui';
 import { Donut, ValueChart } from '../components/charts';
@@ -37,7 +37,7 @@ export default function Overview() {
   const chart = useMemo(() => history(p, ccy, p.start, d, 'week'), [p, ccy, d]);
   const issues = useMemo(() => health(p, v), [p, v]);
   const slices = useMemo(() => allocation(v, 'class', settings.targets), [v, settings.targets]);
-  const events = useMemo(() => upcoming(p, d, 3).filter((e) => !e.done), [p, d]);
+  const types = useMemo(() => allocation(v, 'type'), [v]);
   const periods = useMemo(() => keyPeriods(p, ccy, d).slice(0, 4), [p, ccy, d]);
   const gainPct = all.netAdded > 0 ? all.gain / all.netAdded : null;
   const investedShare = v.total > 0 ? Math.min(1, Math.max(0, all.netAdded / v.total)) : 0;
@@ -77,7 +77,7 @@ export default function Overview() {
           <Kpi label="Time-weighted return" sub="Since start, how the investments did">
             <Pct v={all.twr} />
           </Kpi>
-          <Kpi label="Your return per year" sub="Money-weighted (XIRR), includes timing">
+          <Kpi label="Average return per year" sub="Money-weighted (XIRR), includes timing">
             <Pct v={all.mwr} />
             {!all.mwrAnnualised ? <span className="muted small"> (period)</span> : null}
           </Kpi>
@@ -114,50 +114,8 @@ export default function Overview() {
       </div>
 
       <div className="section grid-2e">
-        <div className="panel">
-          <div className="section-head">
-            <h2>Allocation</h2>
-            <Link to="/allocation" className="hint">
-              Targets & rebalancing
-            </Link>
-          </div>
-          <div className="grid-2e" style={{ alignItems: 'center', gap: 16 }}>
-            <Donut data={slices.map((s, i) => ({ key: s.key, value: s.value, colour: classColour(s.key, i) }))} height={200} />
-            <table className="t">
-              <tbody>
-                {slices
-                  .filter((s) => s.value > 0.005)
-                  .map((s, i) => (
-                    <tr key={s.key}>
-                      <td>
-                        <i className="swatch" style={{ background: classColour(s.key, i), marginRight: 8 }} />
-                        {s.key}
-                      </td>
-                      <td className="r">
-                        <Pct v={s.weight} sign={false} tone={false} />
-                        {s.target != null ? <div className="code">target {Math.round(s.target * 100)}%</div> : null}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <div className="panel flush">
-          <div className="section-head" style={{ padding: '16px 24px 0' }}>
-            <h2>Coming up</h2>
-            <Link to="/income" className="hint">
-              All events
-            </Link>
-          </div>
-          {events.length ? (
-            events.slice(0, 6).map((e, i) => <EventRow key={i} e={e} />)
-          ) : (
-            <p className="muted" style={{ padding: '8px 24px 16px' }}>
-              No coupons, maturities or savings targets in the next three months.
-            </p>
-          )}
-        </div>
+        <AllocPanel title="By type" slices={types} colour={(k) => TYPE_COLOURS[k] ?? TYPE_COLOURS.Other} />
+        <AllocPanel title="By asset class" slices={slices} colour={(k, i) => classColour(k, i)} />
       </div>
 
       <div className="section">
@@ -170,6 +128,40 @@ export default function Overview() {
         <PeriodTable rows={periods} ccy={ccy} />
       </div>
     </>
+  );
+}
+
+function AllocPanel({ title, slices, colour }: { title: string; slices: Slice[]; colour: (key: string, i: number) => string }) {
+  return (
+    <div className="panel">
+      <div className="section-head">
+        <h2>{title}</h2>
+        <Link to="/allocation" className="hint">
+          Allocation
+        </Link>
+      </div>
+      <div className="grid-2e" style={{ alignItems: 'center', gap: 16 }}>
+        <Donut data={slices.map((s, i) => ({ key: s.key, value: s.value, colour: colour(s.key, i) }))} height={200} />
+        <table className="t">
+          <tbody>
+            {slices
+              .filter((s) => Math.abs(s.value) > 0.005)
+              .map((s, i) => (
+                <tr key={s.key}>
+                  <td>
+                    <i className="swatch" style={{ background: colour(s.key, i), marginRight: 8 }} />
+                    {s.key}
+                  </td>
+                  <td className="r">
+                    <Pct v={s.weight} sign={false} tone={false} />
+                    {s.target != null ? <div className="code">target {Math.round(s.target * 100)}%</div> : null}
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

@@ -247,3 +247,7 @@ table.t td.neg-cell {
   font-weight: 600;
   margin-bottom: 2px;
 }
+
+a.btn {
+  text-decoration: none;
+}

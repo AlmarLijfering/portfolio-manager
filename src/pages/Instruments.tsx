@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { usePortfolio } from '../lib/usePortfolio';
 import { db } from '../lib/db';
 import type { Instrument, InstrumentKind, QuoteProvider } from '../lib/types';
 import { ASSET_CLASSES, classColour, guessInstrumentDefaults } from '../lib/defaults';
-import { fmtDate } from '../lib/util';
-import { Field, Icon, Modal, NumInput, PageHead, useToast } from '../components/ui';
+import { fmtDate, fmtMoney, fmtQty } from '../lib/util';
+import { Field, Icon, Modal, Money, NumInput, PageHead, useToast } from '../components/ui';
 
 const PROVIDERS: Array<[QuoteProvider, string]> = [
   ['yahoo', 'Yahoo Finance (ETFs, stocks)'],
@@ -16,6 +17,7 @@ const PROVIDERS: Array<[QuoteProvider, string]> = [
 export default function Instruments() {
   const { p } = usePortfolio();
   const [edit, setEdit] = useState<Partial<Instrument> | null>(null);
+  const [txFor, setTxFor] = useState<Instrument | null>(null);
   const counts = new Map<string, number>();
   for (const t of p.txs) if (t.instrumentId) counts.set(t.instrumentId, (counts.get(t.instrumentId) ?? 0) + 1);
   return (
@@ -35,6 +37,7 @@ export default function Instruments() {
               <th>Currency</th>
               <th>Prices from</th>
               <th>Details</th>
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -56,13 +59,26 @@ export default function Instruments() {
                 <td>{i.currency}</td>
                 <td>{PROVIDERS.find(([k]) => k === i.provider)?.[1].split(' (')[0]}{i.symbol && i.provider === 'yahoo' ? ` · ${i.symbol}` : ''}</td>
                 <td className="small muted">
-                  {i.kind === 'Bond' && i.bond ? `${i.bond.coupon ? (i.bond.coupon * 100).toFixed(2) + '% · ' : ''}matures ${fmtDate(i.bond.maturity)}` : `${counts.get(i.id) ?? 0} transactions`}
+                  {i.kind === 'Bond' && i.bond ? `${i.bond.coupon ? (i.bond.coupon * 100).toFixed(2) + '% · ' : ''}matures ${fmtDate(i.bond.maturity)}` : null}
+                </td>
+                <td className="r">
+                  <button
+                    className="btn sm"
+                    disabled={!counts.get(i.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTxFor(i);
+                    }}
+                  >
+                    Transactions ({counts.get(i.id) ?? 0})
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {txFor ? <InstrumentTxs i={txFor} onClose={() => setTxFor(null)} /> : null}
       {edit ? <InstrumentDialog draft={edit} used={!!edit.id && (counts.get(edit.id) ?? 0) > 0} onClose={() => setEdit(null)} /> : null}
     </>
   );
@@ -186,6 +202,60 @@ function InstrumentDialog({ draft, used, onClose }: { draft: Partial<Instrument>
         <Field label="Notes" className="full">
           <input className="input" value={x.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} />
         </Field>
+      </div>
+    </Modal>
+  );
+}
+
+/** Every transaction of one instrument, oldest first, with running units and the price per unit paid. */
+function InstrumentTxs({ i, onClose }: { i: Instrument; onClose: () => void }) {
+  const { p, ccy } = usePortfolio();
+  const txs = p.txs.filter((t) => t.instrumentId === i.id);
+  let units = 0;
+  const rows = txs.map((t) => {
+    const q = t.quantity ?? 0;
+    if (t.type === 'Buy' || t.type === 'Opening holding') units += q;
+    else if (t.type === 'Sell' || t.type === 'Redemption') units -= q;
+    const rate = p.txRate(t);
+    return { t, units, each: q && t.currency === i.currency && (t.type === 'Buy' || t.type === 'Sell') ? t.amount / q : null, inCcy: p.conv(t.amount, t.currency, ccy, rate) };
+  });
+  const sumBy = (types: string[]) => txs.filter((t) => types.includes(t.type)).reduce((s, t) => s + (p.conv(t.amount, t.currency, ccy, p.txRate(t)) ?? 0), 0);
+  return (
+    <Modal title={`${i.name} · transactions`} onClose={onClose} wide footer={<><Link className="btn" to={`/transactions?instrument=${encodeURIComponent(i.id)}`} onClick={onClose}>Open in Transactions</Link><button className="btn primary" onClick={onClose}>Close</button></>}>
+      <p className="muted small" style={{ marginBottom: 12 }}>
+        {txs.length} transactions · bought {fmtMoney(sumBy(['Buy', 'Opening holding']))} {ccy} · sold or redeemed {fmtMoney(sumBy(['Sell', 'Redemption']))} {ccy} · income {fmtMoney(sumBy(['Dividend', 'Coupon', 'Interest']))} {ccy}, each at its own date's exchange rate.
+      </p>
+      <div className="table-wrap">
+        <table className="t">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Type</th>
+              <th className="r">Units / face</th>
+              <th className="r">Amount</th>
+              <th className="r">Per unit</th>
+              <th className="r">In {ccy}</th>
+              <th className="r">Units after</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ t, units, each, inCcy }) => (
+              <tr key={t.id}>
+                <td>{fmtDate(t.date)}</td>
+                <td>{t.type}</td>
+                <td className="r">{t.quantity ? fmtQty(t.quantity) : ''}</td>
+                <td className="r">
+                  <Money v={t.amount} cur={t.currency} />
+                </td>
+                <td className="r">{each != null ? fmtMoney(each, { dp: 4 }) : ''}</td>
+                <td className="r">
+                  <Money v={inCcy} />
+                </td>
+                <td className="r">{fmtQty(units)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </Modal>
   );
