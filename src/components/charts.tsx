@@ -73,6 +73,33 @@ export function GainBars({ data, ccy, height = 240, label }: { data: Array<{ key
   );
 }
 
+/** Change in wealth per period, split into new money put in and investment gain (stacked). */
+export function GrowthBars({ data, ccy, height = 380, label }: { data: Array<{ key: string; added: number; gain: number }>; ccy: string; height?: number; label?: (k: string) => string }) {
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer>
+        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} stackOffset="sign">
+          <CartesianGrid stroke="#e3e8e5" vertical={false} />
+          <XAxis dataKey="key" tick={axis} tickFormatter={label} axisLine={false} tickLine={false} minTickGap={8} />
+          <YAxis tick={axis} tickFormatter={compact} width={52} axisLine={false} tickLine={false} />
+          <ReferenceLine y={0} stroke="#c4ccc8" />
+          <Tooltip
+            formatter={(v: any, name: any) => [`${fmtMoney(Number(v), { sign: true })} ${ccy}`, name]}
+            labelFormatter={(k: any) => (label ? label(String(k)) : String(k))}
+            contentStyle={{ borderRadius: 8, border: '1px solid #d9dfdc', fontSize: 13 }}
+          />
+          <Bar dataKey="added" name="New money" stackId="g" fill="#8fb3cc" isAnimationActive={false} />
+          <Bar dataKey="gain" name="Investment gain" stackId="g" isAnimationActive={false}>
+            {data.map((d) => (
+              <Cell key={d.key} fill={d.gain >= 0 ? '#2f6b4f' : '#7a3b5e'} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export function PriceChart({ data, ccy, height = 220, marks = [] }: { data: Array<{ date: string; close: number }>; ccy: string; height?: number; marks?: Array<{ date: string; label: string }> }) {
   return (
     <div style={{ height }}>

@@ -4,7 +4,7 @@ import type { Ccy, ISODate } from '../lib/types';
 import { usePortfolio } from '../lib/usePortfolio';
 import { addDays, addMonths, fmtDate, monthEnd, monthLabel, monthStart, today } from '../lib/util';
 import { Field, Money, PageHead, Pct, Seg } from '../components/ui';
-import { GainBars } from '../components/charts';
+import { GainBars, GrowthBars } from '../components/charts';
 
 export interface NamedPeriod extends PeriodResult {
   name: string;
@@ -127,6 +127,9 @@ export default function Performance() {
     [p, ccy, steps, fund]
   );
   const bars = rowsPer.map((r) => ({ key: r.key, gain: r.gain }));
+  const [view, setView] = useState<'split' | 'gain'>('split');
+  const splitView = !fund && view === 'split';
+  const growthBars = rowsPer.map((r) => ({ key: r.key, added: r.net, gain: r.gain }));
 
   const [year, setYear] = useState(d.slice(0, 4));
   const perInstrument = useMemo(() => {
@@ -144,7 +147,7 @@ export default function Performance() {
       <div className="panel">
         <div className="section-head" style={{ flexWrap: 'wrap', gap: 12 }}>
           <h2>
-            {fund ? 'Profit' : 'Gain'} per {step} · {fundName}
+            {fund ? 'Profit' : view === 'split' ? 'Growth' : 'Gain'} per {step} · {fundName}
           </h2>
           <div className="row wrap" style={{ gap: 12 }}>
             <select className="input" style={{ width: 'auto' }} value={fund} onChange={(e) => setFund(e.target.value)} aria-label="Fund">
@@ -155,10 +158,28 @@ export default function Performance() {
                 </option>
               ))}
             </select>
+            {!fund ? <Seg value={view} options={[['split', 'New money + gain'], ['gain', 'Gain only']]} onChange={setView} ariaLabel="Chart" /> : null}
             <Seg value={step} options={[['month', 'Months'], ['year', 'Years']]} onChange={setStep} />
           </div>
         </div>
-        <GainBars data={bars} ccy={ccy} label={step === 'month' ? (k) => monthLabel(k) : undefined} />
+        {splitView ? (
+          <>
+            <div className="legend" style={{ marginBottom: 6 }}>
+              <span>
+                <i className="swatch" style={{ background: '#8fb3cc' }} /> New money put in
+              </span>
+              <span>
+                <i className="swatch" style={{ background: '#2f6b4f' }} /> Investment gain
+              </span>
+              <span>
+                <i className="swatch" style={{ background: '#7a3b5e' }} /> Investment loss
+              </span>
+            </div>
+            <GrowthBars data={growthBars} ccy={ccy} height={400} label={step === 'month' ? (k) => monthLabel(k) : undefined} />
+          </>
+        ) : (
+          <GainBars data={bars} ccy={ccy} height={400} label={step === 'month' ? (k) => monthLabel(k) : undefined} />
+        )}
         <div className="table-wrap" style={{ marginTop: 12 }}>
           <table className="t">
             <thead>
@@ -169,8 +190,8 @@ export default function Performance() {
                 {fund ? <th className="r">Income</th> : null}
                 <th className="r">{fund ? 'Value at end' : 'Closing'}</th>
                 <th className="r">{fund ? 'Profit' : 'Gain'}</th>
-                <th className="r" title={fund ? 'Profit ÷ (value at start + bought)' : 'Time-weighted return'}>
-                  Return
+                <th className="r" title={fund ? 'Profit ÷ (value at start + bought)' : 'Time-weighted return: the investments’ own return, unaffected by when you added money, so periods compare fairly'}>
+                  {fund ? 'Return' : 'TWR'}
                 </th>
               </tr>
             </thead>
@@ -215,6 +236,8 @@ export default function Performance() {
           {step === 'month' ? 'The last 24 months.' : ''}
         </p>
       </div>
+
+      <GrowthSplit periods={periods} ccy={ccy} />
 
       <div className="section">
         <div className="section-head">
@@ -316,5 +339,71 @@ export default function Performance() {
         </div>
       </div>
     </>
+  );
+}
+
+/** Where the growth in wealth came from in a period: new money versus investment gain. */
+function GrowthSplit({ periods, ccy }: { periods: NamedPeriod[]; ccy: Ccy }) {
+  const [name, setName] = useState('Since start');
+  const r = periods.find((x) => x.name === name) ?? periods[periods.length - 1];
+  if (!r) return null;
+  const change = r.closing - r.opening;
+  const pos = Math.max(0, r.netAdded) + Math.max(0, r.gain);
+  const wAdded = pos ? Math.max(0, r.netAdded) / pos : 0;
+  const wGain = pos ? Math.max(0, r.gain) / pos : 0;
+  return (
+    <div className="section panel stack">
+      <div className="section-head">
+        <h2>Where the growth came from</h2>
+        <select className="input" style={{ width: 'auto' }} value={r.name} onChange={(e) => setName(e.target.value)} aria-label="Period">
+          {periods.map((x) => (
+            <option key={x.name}>{x.name}</option>
+          ))}
+        </select>
+      </div>
+      <div className="kpis">
+        <div>
+          <div className="k-label">Value at start</div>
+          <div className="k-val" style={{ fontSize: 18 }}>
+            <Money v={r.opening} cur={ccy} />
+          </div>
+          <div className="k-sub">{fmtDate(r.first)}</div>
+        </div>
+        <div>
+          <div className="k-label">+ New money put in</div>
+          <div className="k-val" style={{ fontSize: 18 }}>
+            <Money v={r.netAdded} cur={ccy} />
+          </div>
+          <div className="k-sub">{change ? `${Math.round((r.netAdded / change) * 100)}% of the change` : ''}</div>
+        </div>
+        <div>
+          <div className="k-label">+ Investment gain</div>
+          <div className="k-val" style={{ fontSize: 18 }}>
+            <Money v={r.gain} sign tone cur={ccy} />
+          </div>
+          <div className="k-sub">{change ? `${Math.round((r.gain / change) * 100)}% of the change` : ''}</div>
+        </div>
+        <div>
+          <div className="k-label">= Value at end</div>
+          <div className="k-val" style={{ fontSize: 18 }}>
+            <Money v={r.closing} cur={ccy} />
+          </div>
+          <div className="k-sub">{fmtDate(r.last)}</div>
+        </div>
+      </div>
+      <div style={{ display: 'flex', height: 14, borderRadius: 7, overflow: 'hidden', background: '#e3e8e5' }} title="New money vs investment gain">
+        <div style={{ width: `${wAdded * 100}%`, background: '#8fb3cc' }} />
+        <div style={{ width: `${wGain * 100}%`, background: '#2f6b4f' }} />
+      </div>
+      <div className="row wrap" style={{ gap: 24 }}>
+        <span>
+          Time-weighted return <b><Pct v={r.twr} /></b> <span className="muted small">the investments’ own result, whatever the timing of your savings: use it to compare periods</span>
+        </span>
+        <span>
+          Money-weighted <b><Pct v={r.mwr} /></b> <span className="muted small">{r.mwrAnnualised ? 'per year, ' : ''}your own result, including when you added money</span>
+        </span>
+      </div>
+      {r.gain < 0 ? <p className="tip">The investments lost value in this period; the growth came from new money.</p> : null}
+    </div>
   );
 }
