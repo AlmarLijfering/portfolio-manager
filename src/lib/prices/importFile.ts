@@ -43,6 +43,11 @@ export interface ImportPlan {
 
 export async function planImport(instrumentId: string, text: string, column = 1): Promise<ImportPlan> {
   const { points, skipped } = parsePasted(text, column);
+  return planPoints(instrumentId, points, skipped);
+}
+
+/** Compares prices from a file with what is stored. Saves nothing. */
+export async function planPoints(instrumentId: string, points: Point[], skipped = 0): Promise<ImportPlan> {
   const valid = points.filter((p) => p.date <= today());
   const cur = await db.prices.where('instrumentId').equals(instrumentId).toArray();
   const byDate = new Map<ISODate, Price>(cur.map((p) => [p.date, p]));
@@ -58,8 +63,27 @@ export async function planImport(instrumentId: string, text: string, column = 1)
 
 /** Saves the plan: always the new dates, and the differing ones only when `overwrite` is set. Returns rows written. */
 export async function applyImport(i: Instrument, plan: ImportPlan, overwrite: boolean): Promise<number> {
-  const pts = overwrite ? [...plan.added, ...plan.differ] : plan.added;
-  const rows: Price[] = pts.map((p) => ({ id: `${i.id}|${p.date}`, instrumentId: i.id, date: p.date, close: p.close, source: 'paste' }));
-  await db.prices.bulkPut(rows);
-  return rows.length;
+  return (await applyImports([{ id: i.id, plan }], overwrite)).written;
+}
+
+/** Saves one or more funds at once, all or nothing, with a way back. */
+export async function applyImports(items: Array<{ id: string; plan: ImportPlan }>, overwrite: boolean): Promise<{ written: number; undo: () => Promise<void> }> {
+  const rows: Price[] = items.flatMap(({ id, plan }) =>
+    (overwrite ? [...plan.added, ...plan.differ] : plan.added).map((p) => ({ id: `${id}|${p.date}`, instrumentId: id, date: p.date, close: p.close, source: 'paste' as const }))
+  );
+  const ids = rows.map((r) => r.id);
+  const before = await db.transaction('rw', db.prices, async () => {
+    const old = (await db.prices.bulkGet(ids)).filter((x): x is Price => !!x);
+    await db.prices.bulkPut(rows);
+    return old;
+  });
+  return {
+    written: rows.length,
+    undo: () =>
+      db.transaction('rw', db.prices, async () => {
+        const had = new Set(before.map((b) => b.id));
+        await db.prices.bulkDelete(ids.filter((x) => !had.has(x)));
+        await db.prices.bulkPut(before);
+      })
+  };
 }

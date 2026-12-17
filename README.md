@@ -29,9 +29,9 @@ npm run build      # production build in dist/
 | Allocation | By asset class, instrument or currency. Target mix with a drift band, and a "split new money" calculator that tops up underweight classes without selling. | – (new) |
 | Income & events | Coupons, maturities and savings targets for the next 12 months with one-click "Record"; income by year; savings plan target vs actual per month. | Setup savings plan, Instruments bond terms |
 | Price history | One or more funds on one chart, as price or as % change from the start of the period, with ▲ buys and ▼ sells marked; the stored prices per fund as a table (source, daily change, your trades), CSV download. | Prices |
-| Prices & FX | Source, latest value and age per instrument; refresh; type a price; paste a history (Romanian formats work). | Prices, FX |
+| Prices & FX | Source, latest value and age per instrument; refresh; type a price; paste a history (Romanian formats work); import a file per fund, with help on where to get it; import one file with several funds (fund, date, price). | Prices, FX |
 | Instruments | Listings and bond lots, asset class, price source, bond terms. | Instruments |
-| Settings | One page per topic: starting point, savings plan, OneDrive sync (check interval, who has access, backups, Excel report), backup and export, price helper, menu setup. | Setup |
+| Settings | One page per topic: starting point, savings plan, import help (the steps and link per fund, with a general template), OneDrive sync (check interval, who has access, backups, Excel report), backup and export, price helper, menu setup. | Setup |
 
 Every figure can be shown in **EUR or RON** (switch at the top right of the page).
 

@@ -17,6 +17,15 @@ export interface BondTerms {
   coupon?: number;
 }
 
+/** How to get a price file for one fund: shown when importing, edited under Settings → Import help. */
+export interface ImportHelp {
+  url?: string;
+  /** One step per line; **bold** and web addresses work, "Note:" lines go below the steps. */
+  steps: string;
+  /** Which number after the date is the price (1 = first). */
+  column?: number;
+}
+
 export interface Instrument {
   id: string; // the workbook's Instrument ID, e.g. IBCH.DE, ROTX.RO, ST0001
   name: string;
@@ -32,6 +41,8 @@ export interface Instrument {
   bond?: BondTerms;
   archived?: boolean;
   notes?: string;
+  /** The user's own import help; absent = the app's first version. */
+  importHelp?: ImportHelp;
 }
 
 export type TxType =
@@ -118,6 +129,8 @@ export interface Settings {
   priceHelperUrl?: string;
   /** Save a readable Excel report to OneDrive after a sync. On unless set to false. */
   excelReport?: boolean;
+  /** The user's own general import help, for funds without a text of their own. */
+  importTemplate?: string;
   lastRefreshAt?: string;
   lastRefreshLog?: string[];
 }

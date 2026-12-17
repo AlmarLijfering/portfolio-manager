@@ -18,7 +18,8 @@ export function parsePasted(text: string, column = 1): { points: Point[]; skippe
   const points: Point[] = [];
   let skipped = 0;
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+    // a date with a month name has spaces and maybe a comma in it: write it as 2026-12-17 before splitting
+    const line = raw.trim().replace(/^"?([A-Za-z]{3,9}\.? \d{1,2},? \d{4}|\d{1,2}[ /-][A-Za-z]{3,9}[ /-]\d{4})"?/, (m, d) => parseDate(d) ?? m);
     if (!line) continue;
     // split on tabs/semicolons/pipes first; fall back to runs of spaces
     let cells = line.split(/\t|;|\|/).map((c) => c.trim()).filter(Boolean);
@@ -67,13 +68,13 @@ export function parseEcbCsv(csv: string): Point[] {
   }
   return out;
 }
-function splitCsv(line: string): string[] {
+export function splitCsv(line: string, delim = ','): string[] {
   const out: string[] = [];
   let cur = '',
     q = false;
   for (const ch of line) {
     if (ch === '"') q = !q;
-    else if (ch === ',' && !q) {
+    else if (ch === delim && !q) {
       out.push(cur);
       cur = '';
     } else cur += ch;

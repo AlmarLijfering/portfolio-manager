@@ -18,7 +18,7 @@ export async function applyWorkbook(r: ImportResult) {
   const keepInst = new Map(curInst.map((i) => [i.id, i]));
   const instruments = r.instruments.map((i) => {
     const k = keepInst.get(i.id);
-    return k ? { ...i, assetClass: k.assetClass, provider: k.provider, symbol: k.symbol, notes: k.notes, archived: k.archived } : i;
+    return k ? { ...i, assetClass: k.assetClass, provider: k.provider, symbol: k.symbol, notes: k.notes, archived: k.archived, importHelp: k.importHelp } : i;
   });
   const pm = new Map(prices.map((p) => [p.id, p]));
   for (const p of r.prices) {

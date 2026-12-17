@@ -11,15 +11,16 @@ import { useSyncStatus } from '../lib/useSync';
 import { MENU_ITEMS } from '../lib/menu';
 import { cx } from '../lib/util';
 import { Confirm, Field, Icon, Modal, NumInput, PageHead, useToast } from '../components/ui';
+import { ImportHelpSettings } from '../components/ImportHelp';
 import { MenuSettings } from '../components/MenuSettings';
 import { SyncSettings } from '../components/SyncSettings';
 
 const GROUPS: Array<{ label: string; items: string[] }> = [
-  { label: 'Portfolio', items: ['start', 'savings', 'instruments'] },
+  { label: 'Portfolio', items: ['start', 'savings', 'instruments', 'import-help'] },
   { label: 'Sync and data', items: ['sync', 'data'] },
   { label: 'This device', items: ['helper', 'menu'] }
 ];
-const SECTIONS: Record<string, () => JSX.Element> = { start: StartingPoint, savings: SavingsPlan, sync: SyncSettings, data: DataSettings, helper: PriceHelper, menu: MenuSettings };
+const SECTIONS: Record<string, () => JSX.Element> = { start: StartingPoint, savings: SavingsPlan, 'import-help': ImportHelpSettings, sync: SyncSettings, data: DataSettings, helper: PriceHelper, menu: MenuSettings };
 const item = (id: string) => MENU_ITEMS.find((x) => x.id === id)!;
 
 /** Settings: a list of topics, then one topic at a time (next to the list on a wide screen). */
@@ -37,7 +38,7 @@ export default function Settings() {
             <div key={g.label} className="settings-nav-group">
               <div className="settings-nav-head">{g.label}</div>
               {g.items
-                .filter((id) => !empty || id !== 'instruments')
+                .filter((id) => !empty || (id !== 'instruments' && id !== 'import-help'))
                 .map(item)
                 .map((x) => (
                   <NavLink key={x.id} to={x.to} className="settings-nav-item">

@@ -47,8 +47,10 @@ After that, prices refresh when you open the app (at most every 4 hours) and wit
 
 Everything still works:
 - EUR/RON comes from the ECB directly.
-- ETFs: Prices & FX → Paste history, copying the table from the Yahoo history page (the link is next to each instrument), or Type a price.
-- ROTX: open BT's fund page in your own browser, copy the table, Paste history. Your ROTX buys also give the NAV of their day automatically.
+- Every fund has its own **Import file** button on Prices & FX, with the steps and the link for that fund. Change those texts under Settings → Import help.
+- Several funds at once: **Import several funds** takes one file with the columns Fund, Date and Price. The window has a template to download.
+- Or use Paste history or Type a price.
+- Your ROTX buys also give the NAV of their day automatically.
 
 ## Hosting at portfolio.lijfering.eu
 

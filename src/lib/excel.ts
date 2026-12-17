@@ -1,7 +1,7 @@
 /** Excel exports, built in the browser with ExcelJS as structured Tables so PivotTables and Power Query can use them. */
 import type ExcelJS from 'exceljs';
 import type { Portfolio } from './calc/engine';
-import type { Ccy, Tx } from './types';
+import type { Ccy, Instrument, Tx } from './types';
 import { download, today } from './util';
 import { allocation, incomeByYear } from './calc/analytics';
 import { keyPeriods } from '../pages/Performance';
@@ -57,6 +57,26 @@ export async function exportTransactions(p: Portfolio, txs: Tx[], ccy: Ccy) {
   const wb = new X.Workbook();
   table(wb, 'Transactions', 'tblTransactions', txCols(ccy), txRows(p, [...txs].sort((a, b) => (a.date < b.date ? -1 : 1)), ccy));
   download(`Portfolio transactions ${today()}.xlsx`, await wb.xlsx.writeBuffer(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+/** Example file for importing prices of several funds: each fund with its latest stored price, so it can be imported as it is. */
+export async function importTemplate(p: Portfolio, funds: Instrument[]): Promise<ArrayBuffer> {
+  const X = await Excel();
+  const wb = new X.Workbook();
+  table(
+    wb,
+    'Prices',
+    'ImportPrices',
+    [{ name: 'Fund', width: 16 }, { name: 'Date', fmt: 'yyyy-mm-dd', width: 14 }, { name: 'Price', fmt: '#,##0.0000', width: 14 }, { name: 'Currency', width: 12 }],
+    funds.map((i) => {
+      const q = p.priceOn(i.id, today());
+      return [i.id, q ? D(q.date) : null, q?.close ?? null, i.currency];
+    })
+  );
+  return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}
+export async function downloadImportTemplate(p: Portfolio, funds: Instrument[]) {
+  download('price-import-template.xlsx', await importTemplate(p, funds), XLSX);
 }
 
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

@@ -99,6 +99,12 @@ export function parseDate(v: unknown): ISODate | null {
     if (+m[2] < 1 || +m[2] > 12 || +m[1] < 1 || +m[1] > 31) return null;
     return `${y}-${pad(+m[2])}-${pad(+m[1])}`;
   }
+  // "Dec 17, 2026" (Yahoo) and "17 Dec 2026", "17/Dec/2026" (iShares)
+  const us = s.match(/^([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})\b/);
+  const eu = us ? null : s.match(/^(\d{1,2})[ /-]([A-Za-z]{3,9})\.?[ /-](\d{4})\b/);
+  const [mon, day, year] = us ? [us[1], us[2], us[3]] : eu ? [eu[2], eu[1], eu[3]] : ['', '', ''];
+  const mi = mon ? MONTHS.findIndex((x) => mon.toLowerCase().startsWith(x.toLowerCase())) : -1;
+  if (mi >= 0 && +day >= 1 && +day <= 31) return `${year}-${pad(mi + 1)}-${pad(+day)}`;
   return null;
 }
 

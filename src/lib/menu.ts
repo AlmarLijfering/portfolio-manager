@@ -25,6 +25,7 @@ export const MENU_ITEMS: MenuItemDef[] = [
   { id: 'instruments', to: '/instruments', label: 'Instruments', icon: 'tag', desc: 'Funds, ETFs and bonds you follow', area: 'setup' },
   { id: 'start', to: '/settings/start', label: 'Starting point', icon: 'home', desc: 'Tracking start, opening cash, price warning', area: 'setup' },
   { id: 'savings', to: '/settings/savings', label: 'Savings plan', icon: 'coins', desc: 'What you plan to add each month', area: 'setup' },
+  { id: 'import-help', to: '/settings/import-help', label: 'Import help', icon: 'upload', desc: 'Where to get the price file of each fund', area: 'setup' },
   { id: 'sync', to: '/settings/sync', label: 'OneDrive sync', icon: 'cloud', desc: 'Devices, who has access, backups, Excel report', area: 'setup' },
   { id: 'data', to: '/settings/data', label: 'Backup & export', icon: 'download', desc: 'Backup, restore, Excel, erase this device', area: 'data' },
   { id: 'helper', to: '/settings/helper', label: 'Price helper', icon: 'refresh', desc: 'Automatic ETF and fund prices', area: 'device' },

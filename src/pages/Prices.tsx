@@ -5,20 +5,17 @@ import { db } from '../lib/db';
 import { helperUrl, refreshAll, store, type RefreshLine } from '../lib/prices/fetch';
 import { parsePasted } from '../lib/prices/parse';
 import { addMonths, addYears, daysBetween, fmtDate, fmtMoney, fmtPct, today } from '../lib/util';
-import { applyImport, fileToText, planImport, type ImportPlan } from '../lib/prices/importFile';
+import { helpFor, isRotx, ROTX_PAGE, safeUrl, yahooPage } from '../lib/prices/help';
+import { ImportFile, ImportMany } from '../components/ImportPrices';
 import { PriceChart } from '../components/charts';
 import { Field, Icon, Modal, NumInput, PageHead, Seg, useToast } from '../components/ui';
 import type { Instrument } from '../lib/types';
-
-/** BT's fund page (its "Istoric valoare titlu" button saves the whole NAV history as Excel). */
-const ROTX_PAGE = 'https://www.btassetmanagement.ro/bt-index-romania-rotx';
-const isRotx = (i?: Instrument) => !!i && (i.id === 'ROTX.RO' || /BT Index Romania/i.test(i.name));
 
 const SRC: Record<string, string> = { manual: 'typed', paste: 'pasted', workbook: 'workbook', yahoo: 'Yahoo', zf: 'ZF.ro', trade: 'your trade', ecb: 'ECB' };
 
 export function sourceLink(i: Instrument): string | null {
   if (i.provider === 'zf' && i.symbol) return `https://www.zf.ro/fonduri-mutuale/${i.symbol}`;
-  if (i.provider === 'yahoo' && i.symbol) return `https://finance.yahoo.com/quote/${encodeURIComponent(i.symbol)}/history`;
+  if (i.provider === 'yahoo' && i.symbol) return yahooPage(i.symbol);
   if (isRotx(i)) return ROTX_PAGE;
   return null;
 }
@@ -31,7 +28,8 @@ export default function Prices() {
   const [lines, setLines] = useState<RefreshLine[] | null>(null);
   const [paste, setPaste] = useState<string | null>(null); // instrument id or 'FX'
   const [typed, setTyped] = useState<string | null>(null);
-  const [importing, setImporting] = useState<string | null>(null);
+  const [importing, setImporting] = useState<string | null>(null); // instrument id
+  const [many, setMany] = useState(false);
   const nav = useNavigate();
   const units = useMemo(() => p.positions(d).units, [p, d]);
   const fx = p.latestFx();
@@ -55,8 +53,8 @@ export default function Prices() {
         <Link className="btn" to="/history">
           <Icon name="chart" /> Historical prices
         </Link>
-        <button className="btn" onClick={() => setImporting(p.byId.has('ROTX.RO') ? 'ROTX.RO' : list[0]?.id ?? null)}>
-          <Icon name="upload" /> Import from file
+        <button className="btn" onClick={() => setMany(true)}>
+          <Icon name="upload" /> Import several funds
         </button>
       </PageHead>
 
@@ -88,7 +86,7 @@ export default function Prices() {
               const q = p.priceOn(i.id, d);
               const age = q ? daysBetween(q.date, d) : null;
               const held = (units.get(i.id) ?? 0) > 0;
-              const link = sourceLink(i);
+              const link = safeUrl(i.importHelp?.url) ?? sourceLink(i);
               return (
                 <tr key={i.id}>
                   <td>
@@ -132,6 +130,9 @@ export default function Prices() {
                     </button>{' '}
                     <button className="btn sm" onClick={() => setPaste(i.id)}>
                       Paste history
+                    </button>{' '}
+                    <button className="btn sm" onClick={() => setImporting(i.id)} aria-label={`Import file for ${i.name}`}>
+                      Import file
                     </button>
                   </td>
                 </tr>
@@ -183,12 +184,13 @@ export default function Prices() {
           </li>
         </ol>
         <p>
-          <b>From a file:</b> BT offers the whole NAV history as one Excel file. Press <i>Import from file</i> for the steps and the link. You choose whether values already stored for the same dates are overwritten or only missing dates are filled in. Nothing is ever deleted.
+          <b>From a file:</b> BT offers the whole NAV history as one Excel file. Press <i>Import file</i> next to the fund for the steps and the link. You choose whether values already stored for the same dates are overwritten or only missing dates are filled in. Nothing is ever deleted.
         </p>
         <p className="tip">If the fund's NAV is older than {settings.staleDays} days the overview warns you. Change that limit in Settings.</p>
       </div>
 
-      {importing ? <ImportDialog initial={importing} onClose={() => setImporting(null)} /> : null}
+      {importing && p.byId.has(importing) ? <ImportFile inst={p.byId.get(importing)!} onClose={() => setImporting(null)} /> : null}
+      {many ? <ImportMany onClose={() => setMany(false)} /> : null}
       {paste ? <PasteDialog target={paste} onClose={() => setPaste(null)} /> : null}
       {typed ? (
         <TypeDialog
@@ -248,12 +250,13 @@ function TypeDialog({ target, onClose, onSaved }: { target: string; onClose: () 
 }
 
 function PasteDialog({ target, onClose }: { target: string; onClose: () => void }) {
-  const { p } = usePortfolio();
+  const { p, settings } = usePortfolio();
   const toast = useToast();
-  const [text, setText] = useState('');
-  const [col, setCol] = useState<number | null>(1);
-  const r = useMemo(() => parsePasted(text, col ?? 1), [text, col]);
   const inst = p.byId.get(target);
+  const help = inst ? helpFor(inst, settings) : undefined;
+  const [text, setText] = useState('');
+  const [col, setCol] = useState<number | null>(help?.column ?? 1);
+  const r = useMemo(() => parsePasted(text, col ?? 1), [text, col]);
   const fx = target === 'FX';
   const last = fx ? p.latestFx()?.rate : inst ? p.priceOn(inst.id, today())?.close : undefined;
   const suspicious = last && r.points.length ? r.points.filter((x) => x.close / last > 3 || x.close / last < 0.33).length : 0;
@@ -284,10 +287,10 @@ function PasteDialog({ target, onClose }: { target: string; onClose: () => void 
     >
       <p className="tip" style={{ marginBottom: 12 }}>
         Copy the table from the source page (or a spreadsheet) and paste it here. One row per day: a date and a value. Headers, extra columns and blank lines are fine. Pasted values replace automatic ones for the same day.
-        {inst && sourceLink(inst) ? (
+        {safeUrl(help?.url) ? (
           <>
             {' '}
-            <a href={isRotx(inst) ? ROTX_PAGE : sourceLink(inst)!} target="_blank" rel="noreferrer">
+            <a href={safeUrl(help?.url)} target="_blank" rel="noreferrer">
               Open the source page ↗
             </a>
           </>
@@ -304,7 +307,7 @@ function PasteDialog({ target, onClose }: { target: string; onClose: () => void 
               Read <b>{r.points.length}</b> rows, {fmtDate(r.points[0].date)} to {fmtDate(r.points[r.points.length - 1].date)}, latest value {r.points[r.points.length - 1].close}.
             </>
           ) : text ? (
-            'No rows read yet: each row needs a date and a number.'
+            `No rows read yet: each row needs a date and ${(col ?? 1) > 1 ? `at least ${col} numbers. Does your table have fewer? Change the number column.` : 'a number.'}`
           ) : null}
           {r.skipped ? ` ${r.skipped} line${r.skipped > 1 ? 's' : ''} skipped.` : ''}
         </div>
@@ -348,171 +351,5 @@ function FxPanel() {
         <p className="muted">No rates in this period yet. Press Refresh now.</p>
       )}
     </div>
-  );
-}
-
-function ImportDialog({ initial, onClose }: { initial: string; onClose: () => void }) {
-  const { p } = usePortfolio();
-  const toast = useToast();
-  const options = p.instruments.filter((i) => !(i.kind === 'Bond' && i.provider === 'par'));
-  const [id, setId] = useState(initial);
-  const [text, setText] = useState<string | null>(null);
-  const [fileName, setFileName] = useState('');
-  const [col, setCol] = useState<number | null>(1);
-  const [plan, setPlan] = useState<ImportPlan | null>(null);
-  const [overwrite, setOverwrite] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const inst = p.byId.get(id);
-
-  const replan = async (t: string | null, iid: string, c: number | null) => {
-    setPlan(t ? await planImport(iid, t, c ?? 1) : null);
-  };
-  const toWrite = plan ? plan.added.length + (overwrite ? plan.differ.length : 0) : 0;
-  const last = inst ? p.priceOn(inst.id, today())?.close : undefined;
-  // only the newest value says whether the column is right: ROTX's history starts at 10 RON in 2006
-  const newest = plan?.points[plan.points.length - 1]?.close;
-  const odd = !!last && !!newest && (newest / last > 2 || newest / last < 0.5);
-
-  return (
-    <Modal
-      title="Import prices from a file"
-      onClose={onClose}
-      wide
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="btn primary"
-            disabled={!plan || !inst || !toWrite || busy}
-            onClick={async () => {
-              setBusy(true);
-              const n = await applyImport(inst!, plan!, overwrite);
-              toast(`${n} price${n === 1 ? '' : 's'} saved for ${inst!.id}`);
-              onClose();
-            }}
-          >
-            {busy ? 'Saving…' : `Save ${toWrite || ''} price${toWrite === 1 ? '' : 's'}`}
-          </button>
-        </>
-      }
-    >
-      <div className="stack">
-        <p className="tip">
-          An Excel (.xlsx), CSV or text file with one row per day: a date and the price or NAV. Headers, extra columns and Romanian formats (02.12.2026, 67,4150) are fine. Nothing is deleted: dates you do not have yet are added; for dates you already have, you choose below.
-        </p>
-        {isRotx(inst) ? (
-          <div className="notice">
-            <b>How to download the ROTX history</b>
-            <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-              <li>
-                Open{' '}
-                <a href={ROTX_PAGE} target="_blank" rel="noreferrer">
-                  BT Index Romania ROTX on btassetmanagement.ro ↗
-                </a>
-              </li>
-              <li>
-                Go to <b>Performanță</b> (menu on the left) and scroll to the end of that section.
-              </li>
-              <li>
-                Press <b>Istoric valoare titlu</b>. Your browser saves an Excel file, usually called <i>download.xlsx</i>. (Not <i>Istoric activ net</i>: that is the fund's total assets.)
-              </li>
-              <li>
-                Choose that file below and leave the number column at 1 (<i>Valoare titlu</i>).
-              </li>
-            </ol>
-          </div>
-        ) : null}
-        <div className="form-grid">
-          <Field label="Instrument">
-            <select
-              className="input"
-              value={id}
-              onChange={(e) => {
-                setId(e.target.value);
-                void replan(text, e.target.value, col);
-              }}
-            >
-              {options.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.id} · {i.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="File">
-            <input
-              className="input"
-              type="file"
-              accept=".xlsx,.xlsm,.csv,.txt,.tsv,text/csv,text/plain"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                setErr(null);
-                setFileName(f.name);
-                try {
-                  const t = await fileToText(f);
-                  setText(t);
-                  await replan(t, id, col);
-                } catch (x) {
-                  setErr((x as Error).message);
-                  setText(null);
-                  setPlan(null);
-                }
-              }}
-            />
-          </Field>
-          <Field label="Use number column">
-            <NumInput
-              value={col}
-              onChange={(c) => {
-                setCol(c);
-                void replan(text, id, c);
-              }}
-            />
-          </Field>
-        </div>
-        {err ? <p className="notice bad">{err}</p> : null}
-        {plan ? (
-          plan.points.length ? (
-            <div className="stack">
-              <p>
-                <b>{fileName}</b>: {plan.points.length} rows read, {fmtDate(plan.points[0].date)} to {fmtDate(plan.points[plan.points.length - 1].date)}
-                {plan.skipped ? `, ${plan.skipped} line${plan.skipped > 1 ? 's' : ''} skipped` : ''}.
-              </p>
-              <ul style={{ margin: 0, paddingLeft: 20 }}>
-                <li>
-                  <b>{plan.added.length}</b> date{plan.added.length === 1 ? '' : 's'} not stored yet: will be added
-                </li>
-                <li>
-                  <b>{plan.same}</b> already stored with the same value: nothing to do
-                </li>
-                <li>
-                  <b>{plan.differ.length}</b> already stored with a different value
-                  {plan.differ.length ? `, e.g. ${fmtDate(plan.differ[0].date)}: stored ${plan.differ[0].was}, file ${plan.differ[0].close}` : ''}
-                </li>
-              </ul>
-              {plan.differ.length ? (
-                <label className="row" style={{ gap: 8 }}>
-                  <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
-                  <span>
-                    Overwrite the {plan.differ.length} stored value{plan.differ.length === 1 ? '' : 's'} with the file's. Unticked: only missing dates are filled in.
-                  </span>
-                </label>
-              ) : null}
-              {odd ? (
-                <p className="notice bad">
-                  The newest value in the file ({newest}) is far from the current {last}. Check that the right column is used (the unit value, not the total assets).
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="notice">No rows with a date and a number were found. Try another number column.</p>
-          )
-        ) : null}
-      </div>
-    </Modal>
   );
 }
