@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { CcySwitch } from '../components/CcySwitch';
 import { usePortfolio } from '../lib/usePortfolio';
 import { incomeByYear, savingsPlan, upcoming } from '../lib/calc/analytics';
 import { monthLabel, today } from '../lib/util';
@@ -18,7 +19,9 @@ export default function Income() {
 
   return (
     <>
-      <PageHead title="Income & events" sub="Coupons, dividends and interest received; what is due next; and your monthly savings plan." />
+      <PageHead title="Income & events" sub="Coupons, dividends and interest received; what is due next; and your monthly savings plan.">
+        <CcySwitch />
+      </PageHead>
 
       <div className="section-head">
         <h2>Next 12 months</h2>

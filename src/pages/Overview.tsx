@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { CcySwitch } from '../components/CcySwitch';
 import { usePortfolio } from '../lib/usePortfolio';
 import { allocation, health, history, upcoming, TYPE_COLOURS, type Slice } from '../lib/calc/analytics';
-import { fmtDate, fmtMoney, today } from '../lib/util';
-import { Icon, Kpi, Money, PageHead, Pct, useToast } from '../components/ui';
+import { fmtDate, fmtMoney, fmtPct, fmtQty, today } from '../lib/util';
+import { useTxEditor } from '../App';
+import { Icon, Money, PageHead, Pct, useToast } from '../components/ui';
 import { Donut, ValueChart } from '../components/charts';
 import { classColour } from '../lib/defaults';
 import { refreshAll } from '../lib/prices/fetch';
@@ -40,63 +42,153 @@ export default function Overview() {
   const types = useMemo(() => allocation(v, 'type'), [v]);
   const periods = useMemo(() => keyPeriods(p, ccy, d).slice(0, 4), [p, ccy, d]);
   const gainPct = all.netAdded > 0 ? all.gain / all.netAdded : null;
-  const investedShare = v.total > 0 ? Math.min(1, Math.max(0, all.netAdded / v.total)) : 0;
+  const month = periods.find((x) => x.name === 'Month to date');
+  const ytd = periods.find((x) => x.name === 'Year to date');
+  const top = useMemo(() => [...v.holdings].sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).slice(0, 5), [v]);
+  const recent = useMemo(() => p.txs.filter((t) => t.date <= d).slice(-5).reverse(), [p, d]);
+  const openTx = useTxEditor();
 
   return (
     <>
-      <PageHead title="Overview" sub={<>Valued on {fmtDate(d)} · EUR/RON {v.fx ? `${v.fx.rate} (ECB ${fmtDate(v.fx.date)})` : 'missing'}</>}>
-        <RefreshButton />
+      <PageHead
+        title={fmtDate(d)}
+        sub={
+          <>
+            Portfolio overview · EUR/RON {v.fx ? `${v.fx.rate} (ECB ${fmtDate(v.fx.date)})` : 'missing'} · tracking since {fmtDate(p.start)}
+          </>
+        }
+      >
+        <CcySwitch />
       </PageHead>
 
-      <section className="hero">
+      <section className="hf-hero">
         <div>
-          <div className="label">Portfolio value</div>
-          <div className="figure">
-            <Money v={v.total} cur={ccy} />
+          <span className="hf-label">Portfolio value</span>
+          <div className="hf-figure">
+            <Money v={v.total} /> <small>{ccy}</small>
           </div>
-          <div className="gain-line">
-            <Money v={all.gain} sign tone cur={ccy} /> gain since {fmtDate(p.start)} · <Pct v={gainPct} /> on money put in
-          </div>
-          <div className="bar" title="Money put in vs gain">
-            <div style={{ width: `${investedShare * 100}%`, background: 'var(--moss-2)' }} />
-            <div style={{ width: `${(1 - investedShare) * 100}%`, background: all.gain >= 0 ? 'var(--moss)' : 'var(--plum)' }} />
-          </div>
-          <div className="legend" style={{ marginTop: 8 }}>
-            <span>
-              <i className="swatch" style={{ background: 'var(--moss-2)' }} /> Money put in
-            </span>
-            <span>
-              <i className="swatch" style={{ background: 'var(--moss)' }} /> Gain
-            </span>
-          </div>
+          <Link to="/performance">See where the growth came from →</Link>
         </div>
-        <div className="kpis" style={{ gridTemplateColumns: 'repeat(2, minmax(0,1fr))' }}>
-          <Kpi label="Money put in" sub="Opening capital + savings − withdrawals">
-            <Money v={all.netAdded} cur={ccy} />
-          </Kpi>
-          <Kpi label="Time-weighted return" sub="Since start, how the investments did">
-            <Pct v={all.twr} />
-          </Kpi>
-          <Kpi label="Average return per year" sub="Money-weighted (XIRR), includes timing">
-            <Pct v={all.mwr} />
-            {!all.mwrAnnualised ? <span className="muted small"> (period)</span> : null}
-          </Kpi>
-          <Kpi label="Cash" sub={v.reserved.EUR + v.reserved.RON > 0 ? `Reserved ${[v.reserved.RON ? fmtMoney(v.reserved.RON) + ' RON' : '', v.reserved.EUR ? fmtMoney(v.reserved.EUR) + ' EUR' : ''].filter(Boolean).join(' + ')}` : 'Nothing reserved'}>
-            <Money v={v.cashValue} cur={ccy} />
-          </Kpi>
+        <div className="hf-math">
+          <div>
+            <span>Money put in</span>
+            <Money v={all.netAdded} />
+          </div>
+          <div>
+            <span>Investment gain{gainPct != null ? ` (${fmtPct(gainPct, { sign: true })} on money put in)` : ''}</span>
+            <Money v={all.gain} sign />
+          </div>
+          <div title="Money-weighted (XIRR): includes when you added money">
+            <span>{all.mwrAnnualised ? 'Average return per year' : 'Return since start'}</span>
+            <Pct v={all.mwr} tone={false} />
+          </div>
+          <div title="How the investments did since the start, whatever the timing of your savings">
+            <span>Time-weighted return since start</span>
+            <Pct v={all.twr} tone={false} />
+          </div>
         </div>
       </section>
 
+      <div className="hf-stats">
+        {month ? (
+          <Link to="/performance">
+            <small>Gain this month</small>
+            <strong>
+              <Money v={month.gain} sign />
+            </strong>
+            {fmtPct(month.twr, { sign: true })} time-weighted · {fmtMoney(month.netAdded)} {ccy} new money
+          </Link>
+        ) : null}
+        {ytd ? (
+          <Link to="/performance">
+            <small>Gain this year</small>
+            <strong>
+              <Money v={ytd.gain} sign />
+            </strong>
+            {fmtPct(ytd.twr, { sign: true })} time-weighted · {fmtMoney(ytd.netAdded)} {ccy} new money
+          </Link>
+        ) : null}
+        <Link to="/holdings">
+          <small>Cash</small>
+          <strong>
+            <Money v={v.cashValue} />
+          </strong>
+          {v.reserved.EUR + v.reserved.RON > 0 ? `Reserved ${[v.reserved.RON ? fmtMoney(v.reserved.RON) + ' RON' : '', v.reserved.EUR ? fmtMoney(v.reserved.EUR) + ' EUR' : ''].filter(Boolean).join(' + ')}` : 'Nothing reserved'}
+        </Link>
+      </div>
+
+      <nav className="hf-shortcuts" aria-label="Quick actions">
+        <button className="btn primary" onClick={() => openTx()}>
+          <Icon name="plus" size={16} /> Add transaction
+        </button>
+        <RefreshButton />
+        <Link className="btn" to="/performance">
+          Performance
+        </Link>
+        <Link className="btn" to="/history">
+          Price history
+        </Link>
+      </nav>
+
       {issues.length ? (
-        <div className="section notice health" role="status">
+        <section className="hf-attention" role="status">
+          <h3>Needs attention</h3>
           {issues.map((h, i) => (
-            <Link key={i} to={h.to ?? '/'} className={h.level}>
-              <Icon name="alert" size={16} />
+            <Link key={i} to={h.to ?? '/'} className="hf-row">
               <span>{h.text}</span>
+              <b>View →</b>
             </Link>
           ))}
-        </div>
+        </section>
       ) : null}
+
+      <div className="hf-two">
+        <div>
+          <div className="section-head">
+            <h2>Largest holdings</h2>
+            <Link to="/holdings" className="small">
+              All holdings
+            </Link>
+          </div>
+          <div className="list">
+            {top.map((h) => (
+              <Link className="hf-row hf-entry" key={h.instrument.id} to={`/holdings/${encodeURIComponent(h.instrument.id)}`}>
+                <div>
+                  {h.instrument.name}
+                  <small>
+                    {h.instrument.id} · {v.total ? fmtPct((h.value ?? 0) / v.total) : '–'} of portfolio
+                  </small>
+                </div>
+                <Money v={h.value} />
+              </Link>
+            ))}
+            {!top.length ? <p className="empty">Nothing held yet.</p> : null}
+          </div>
+        </div>
+        <div>
+          <div className="section-head">
+            <h2>Recent transactions</h2>
+            <Link to="/transactions" className="small">
+              View all
+            </Link>
+          </div>
+          <div className="list">
+            {recent.map((t) => (
+              <button type="button" className="hf-row hf-entry" key={t.id} onClick={() => openTx(t)}>
+                <div>
+                  {t.instrumentId ? p.byId.get(t.instrumentId)?.name ?? t.instrumentId : t.memo || t.type}
+                  <small>
+                    {t.type} · {fmtDate(t.date)}
+                    {t.quantity ? ` · ${fmtQty(t.quantity)} units` : ''}
+                  </small>
+                </div>
+                <Money v={t.amount} cur={t.currency} />
+              </button>
+            ))}
+            {!recent.length ? <p className="empty">No transactions recorded yet.</p> : null}
+          </div>
+        </div>
+      </div>
 
       <div className="section panel">
         <div className="section-head">

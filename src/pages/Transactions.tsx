@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { CcySwitch } from '../components/CcySwitch';
 import { usePortfolio } from '../lib/usePortfolio';
 import { TX_TYPES, type TxType } from '../lib/types';
 import { fmtDate, fmtQty } from '../lib/util';
@@ -27,6 +28,7 @@ export default function Transactions() {
   return (
     <>
       <PageHead title="Transactions" sub="One row per cash movement or trade. Amounts are always positive; the type says which way the money went.">
+        <CcySwitch />
         <button className="btn" onClick={() => exportTransactions(p, rows, ccy)}>
           <Icon name="download" /> Export to Excel
         </button>

@@ -100,6 +100,27 @@ export function GrowthBars({ data, ccy, height = 380, label }: { data: Array<{ k
   );
 }
 
+/** Several funds next to each other per period, one colour per fund. Values are keyed by fund id. */
+export function FundBars({ data, funds, format, tick, height = 400, label }: { data: Array<{ key: string; values: Record<string, number | null> }>; funds: Array<{ id: string; colour: string }>; format: (v: number) => string; tick: (v: number) => string; height?: number; label?: (k: string) => string }) {
+  return (
+    <div style={{ height }}>
+      <ResponsiveContainer>
+        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={1} barCategoryGap="18%">
+          <CartesianGrid stroke="#e3e8e5" vertical={false} />
+          <XAxis dataKey="key" tick={axis} tickFormatter={label} axisLine={false} tickLine={false} minTickGap={8} />
+          <YAxis tick={axis} tickFormatter={tick} width={52} axisLine={false} tickLine={false} />
+          <ReferenceLine y={0} stroke="#c4ccc8" />
+          <Tooltip formatter={(v: any, name: any) => [format(Number(v)), name]} labelFormatter={(k: any) => (label ? label(String(k)) : String(k))} contentStyle={{ borderRadius: 8, border: '1px solid #d9dfdc', fontSize: 13 }} />
+          {funds.map((f) => (
+            // a function, not a path: fund ids contain dots
+            <Bar key={f.id} name={f.id} dataKey={(d: any) => d.values[f.id]} fill={f.colour} isAnimationActive={false} radius={[2, 2, 0, 0]} />
+          ))}
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export function PriceChart({ data, ccy, height = 220, marks = [] }: { data: Array<{ date: string; close: number }>; ccy: string; height?: number; marks?: Array<{ date: string; label: string }> }) {
   return (
     <div style={{ height }}>

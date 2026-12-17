@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { Portfolio, PeriodResult } from '../lib/calc/engine';
 import type { Ccy, ISODate } from '../lib/types';
+import { CcySwitch } from '../components/CcySwitch';
+import { fundColour } from '../lib/defaults';
 import { usePortfolio } from '../lib/usePortfolio';
-import { addDays, addMonths, fmtDate, monthEnd, monthLabel, monthStart, today } from '../lib/util';
+import { addDays, addMonths, cx, fmtDate, fmtMoney, fmtPct, monthEnd, monthLabel, monthStart, today } from '../lib/util';
 import { Field, Money, PageHead, Pct, Seg } from '../components/ui';
-import { GainBars, GrowthBars } from '../components/charts';
+import { FundBars, GainBars, GrowthBars, pctTick } from '../components/charts';
 
 export interface NamedPeriod extends PeriodResult {
   name: string;
@@ -102,7 +104,10 @@ export default function Performance() {
     return out;
   }, [p, ccy, d]);
 
-  const [fund, setFund] = useState<string>(''); // '' = whole portfolio
+  const [picked, setPicked] = useState<string[]>([]); // none = whole portfolio, one = its detail, more = side by side
+  const multi = picked.length > 1;
+  const fund = picked.length === 1 ? picked[0] : '';
+  const [metric, setMetric] = useState<'profit' | 'pct'>('profit');
   const [allRows, setAllRows] = useState(false);
   const funds = useMemo(() => p.instruments.filter((i) => p.txs.some((t) => t.instrumentId === i.id)), [p]);
   const fundName = fund ? p.byId.get(fund)?.name ?? fund : 'Whole portfolio';
@@ -126,9 +131,21 @@ export default function Performance() {
       }),
     [p, ccy, steps, fund]
   );
+  // several funds: the last 12 months, so every fund's bar stays wide enough to read
+  const compared = useMemo(
+    () =>
+      !multi
+        ? []
+        : (step === 'month' ? steps.slice(-12) : steps).map((x) => {
+            const r = Object.fromEntries(picked.map((id) => [id, p.instrumentPeriod(id, x.a, x.b, ccy)]));
+            return { key: x.key, label: x.label, r, values: Object.fromEntries(picked.map((id) => [id, metric === 'pct' ? r[id].pct : r[id].profit])) };
+          }),
+    [p, ccy, steps, step, picked, multi, metric]
+  );
+  const toggle = (id: string) => setPicked((s) => (s.includes(id) ? s.filter((x) => x !== id) : funds.map((i) => i.id).filter((x) => x === id || s.includes(x))));
   const bars = rowsPer.map((r) => ({ key: r.key, gain: r.gain }));
   const [view, setView] = useState<'split' | 'gain'>('split');
-  const splitView = !fund && view === 'split';
+  const splitView = !picked.length && view === 'split';
   const growthBars = rowsPer.map((r) => ({ key: r.key, added: r.net, gain: r.gain }));
 
   const [year, setYear] = useState(d.slice(0, 4));
@@ -143,26 +160,44 @@ export default function Performance() {
 
   return (
     <>
-      <PageHead title="Performance" sub={`Returns in ${ccy}. Switch currency at the bottom of the menu.`} />
+      <PageHead title="Performance" sub={`Returns in ${ccy}.`}>
+        <CcySwitch />
+      </PageHead>
       <div className="panel">
         <div className="section-head" style={{ flexWrap: 'wrap', gap: 12 }}>
           <h2>
-            {fund ? 'Profit' : view === 'split' ? 'Growth' : 'Gain'} per {step} · {fundName}
+            {multi ? (metric === 'pct' ? 'Return' : 'Profit') : fund ? 'Profit' : view === 'split' ? 'Growth' : 'Gain'} per {step} · {multi ? `${picked.length} funds` : fundName}
           </h2>
           <div className="row wrap" style={{ gap: 12 }}>
-            <select className="input" style={{ width: 'auto' }} value={fund} onChange={(e) => setFund(e.target.value)} aria-label="Fund">
-              <option value="">Whole portfolio</option>
-              {funds.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.id} · {i.name}
-                </option>
-              ))}
-            </select>
-            {!fund ? <Seg value={view} options={[['split', 'New money + gain'], ['gain', 'Gain only']]} onChange={setView} ariaLabel="Chart" /> : null}
+            {multi ? <Seg value={metric} options={[['profit', 'Profit'], ['pct', 'Return %']]} onChange={setMetric} ariaLabel="Compare by" /> : null}
+            {!picked.length ? <Seg value={view} options={[['split', 'New money + gain'], ['gain', 'Gain only']]} onChange={setView} ariaLabel="Chart" /> : null}
             <Seg value={step} options={[['month', 'Months'], ['year', 'Years']]} onChange={setStep} />
           </div>
         </div>
-        {splitView ? (
+        <div className="chips" role="group" aria-label="Funds to show" style={{ marginBottom: 12 }}>
+          <button type="button" className={cx('pick-chip', !picked.length && 'on')} aria-pressed={!picked.length} onClick={() => setPicked([])}>
+            Whole portfolio
+          </button>
+          {funds.map((i) => {
+            const on = picked.includes(i.id);
+            const c = fundColour(p.instruments, i.id);
+            return (
+              <button key={i.id} type="button" className={cx('pick-chip', on && 'on')} aria-pressed={on} onClick={() => toggle(i.id)} title={i.name}>
+                <span className="swatch" style={{ background: on ? c : 'transparent', borderColor: c }} />
+                {i.id}
+              </button>
+            );
+          })}
+        </div>
+        {multi ? (
+          <FundBars
+            data={compared}
+            funds={picked.map((id) => ({ id, colour: fundColour(p.instruments, id) }))}
+            format={(v) => (metric === 'pct' ? fmtPct(v, { sign: true }) : `${fmtMoney(v, { sign: true })} ${ccy}`)}
+            tick={(v) => (metric === 'pct' ? pctTick(v) : fmtMoney(v, { dp: 0 }))}
+            label={step === 'month' ? (k) => monthLabel(k) : undefined}
+          />
+        ) : splitView ? (
           <>
             <div className="legend" style={{ marginBottom: 6 }}>
               <span>
@@ -180,6 +215,38 @@ export default function Performance() {
         ) : (
           <GainBars data={bars} ccy={ccy} height={400} label={step === 'month' ? (k) => monthLabel(k) : undefined} />
         )}
+        {multi ? (
+          <div className="table-wrap" style={{ marginTop: 12 }}>
+            <table className="t">
+              <thead>
+                <tr>
+                  <th>{step === 'month' ? 'Month' : 'Year'}</th>
+                  {picked.map((id) => (
+                    <th key={id} className="r">
+                      <i className="swatch" style={{ background: fundColour(p.instruments, id), marginRight: 6 }} />
+                      {id}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[...compared].reverse().map((x) => (
+                  <tr key={x.key}>
+                    <td>{x.label}</td>
+                    {picked.map((id) => (
+                      <td key={id} className="r">
+                        <Money v={x.r[id].profit} sign tone />
+                        <div className="code">
+                          <Pct v={x.r[id].pct} />
+                        </div>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
         <div className="table-wrap" style={{ marginTop: 12 }}>
           <table className="t">
             <thead>
@@ -224,16 +291,19 @@ export default function Performance() {
             </tbody>
           </table>
         </div>
-        {rowsPer.length > 12 ? (
+        )}
+        {!multi && rowsPer.length > 12 ? (
           <button className="btn sm ghost" style={{ marginTop: 8 }} onClick={() => setAllRows(!allRows)}>
             {allRows ? 'Show the last 12' : `Show all ${rowsPer.length}`}
           </button>
         ) : null}
         <p className="tip">
-          {fund
-            ? `For one fund: profit = value at end − value at start − (bought − sold) + income, in ${ccy} at each date's rate.`
-            : `Whole portfolio: gain = closing − opening − money added; return is time-weighted.`}{' '}
-          {step === 'month' ? 'The last 24 months.' : ''}
+          {multi
+            ? `Profit of each fund in ${ccy}, with its return below. Return % compares funds of different sizes fairly.`
+            : fund
+              ? `For one fund: profit = value at end − value at start − (bought − sold) + income, in ${ccy} at each date's rate.`
+              : 'Whole portfolio: gain = closing − opening − money added; return is time-weighted.'}{' '}
+          {step === 'month' ? `The last ${multi ? 12 : 24} months.` : ''} Pick one fund for its details, or several to compare them.
         </p>
       </div>
 

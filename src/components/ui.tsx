@@ -53,6 +53,12 @@ const P: Record<string, ReactNode> = {
   download: <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />,
   upload: <path d="M12 21V9M7 14l5-5 5 5M5 3h14" />,
   alert: <path d="M12 3 2 20h20zM12 10v4M12 17h.01" />,
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+    </>
+  ),
   chart: <path d="M3 3v18h18M7 15l3-4 3 2 5-7" />,
   scale: <path d="M12 3v18M5 7h14M5 7l-3 7a4 4 0 0 0 6 0zM19 7l-3 7a4 4 0 0 0 6 0zM8 21h8" />
 };

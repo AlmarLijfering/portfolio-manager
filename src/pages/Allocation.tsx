@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CcySwitch } from '../components/CcySwitch';
 import { usePortfolio } from '../lib/usePortfolio';
 import { allocation, splitNewMoney, TYPE_COLOURS, type AllocBy } from '../lib/calc/analytics';
 import { classColour } from '../lib/defaults';
@@ -41,6 +42,7 @@ export default function Allocation() {
     <>
       <PageHead title="Allocation" sub={`How your ${new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 }).format(v.total)} ${ccy} is spread, and how far it is from the mix you chose.`}>
         <Seg<AllocBy> value={by} options={[['type', 'Type'], ['class', 'Asset class'], ['instrument', 'Instrument'], ['currency', 'Currency']]} onChange={setBy} />
+        <CcySwitch />
       </PageHead>
 
       <div className="grid-2">

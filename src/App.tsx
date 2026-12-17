@@ -16,11 +16,9 @@ import Instruments from './pages/Instruments';
 import Settings from './pages/Settings';
 import Welcome from './pages/Welcome';
 import More from './pages/More';
-import { saveSettings } from './lib/db';
-import type { Ccy } from './lib/types';
 import { useAutoSync, useSyncStatus } from './lib/useSync';
 import { syncNow } from './lib/sync/sync';
-import { signIn } from './lib/sync/graph';
+import { knownAccount, signIn } from './lib/sync/graph';
 
 function SyncPill() {
   const s = useSyncStatus();
@@ -64,15 +62,57 @@ export const MENU = [
   { to: '/settings', name: 'Settings', icon: 'settings' }
 ] as const;
 
-function CcySwitch() {
-  const { ccy } = usePortfolio();
-  return (
-    <div className="seg ccy-switch" role="group" aria-label="Reporting currency">
-      {(['EUR', 'RON'] as Ccy[]).map((c) => (
-        <button key={c} className={c === ccy ? 'on' : ''} aria-pressed={c === ccy} onClick={() => saveSettings({ reportCcy: c })}>
-          {c}
+/** Top of the menu: who is signed in, or a Sign in button when sync is set up but signed out. */
+function AccountBox() {
+  const s = useSyncStatus();
+  if (!s.state.location) return null; // this device only: nothing to sign in to
+  const who = knownAccount();
+  if (s.phase === 'signed-out' || !who)
+    return (
+      <div className="acct-box out">
+        <button className="btn good" style={{ justifyContent: 'center', width: '100%' }} onClick={() => signIn()}>
+          <Icon name="user" /> Sign in
         </button>
-      ))}
+        <div className="acct-note">Signed out of Microsoft. Changes stay on this device until you sign in.</div>
+      </div>
+    );
+  const initials = (who.name || who.username)
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((x) => x[0]!.toUpperCase())
+    .join('');
+  return (
+    <NavLink to="/settings" className="acct-box in" title="Signed in with Microsoft: open Settings">
+      <span className="acct-avatar" aria-hidden="true">
+        {initials}
+      </span>
+      <span className="acct-text">
+        <span className="acct-name">{who.name || who.username}</span>
+        <span className="acct-mail">Signed in{who.name ? ` · ${who.username}` : ''}</span>
+      </span>
+    </NavLink>
+  );
+}
+
+const when = (iso?: string) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `today ${t}` : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${t}`;
+};
+/** Bottom of the menu: when the portfolio on OneDrive last changed and by whom, and when this device last looked. */
+function DataUpdated() {
+  const { state } = useSyncStatus();
+  if (!state.location || !state.remoteUpdatedAt) return null;
+  const by = state.remoteUpdatedBy;
+  return (
+    <div className="hh-updated">
+      <div>
+        Data updated <b>{when(state.remoteUpdatedAt)}</b>
+        {by ? (by === 'this device' ? ' from this device' : ` by ${by.split(' ')[0]}`) : ''}
+      </div>
+      {state.lastSyncAt ? <div className="hh-checked">Checked {when(state.lastSyncAt)}</div> : null}
     </div>
   );
 }
@@ -102,6 +142,7 @@ function Shell({ children }: { children: ReactNode }) {
           <img src="icon.svg" alt="" />
           Portfolio Manager
         </div>
+        <AccountBox />
         <nav className="nav" aria-label="Main">
           {MENU.map((e, i) =>
             'sep' in e ? (
@@ -113,17 +154,9 @@ function Shell({ children }: { children: ReactNode }) {
             )
           )}
         </nav>
-        <div className="rail-foot stack">
+        <div className="rail-foot">
           <SyncPill />
-          <button className="btn good" style={{ width: '100%', justifyContent: 'center' }} onClick={() => openTx()}>
-            <Icon name="plus" /> Add transaction
-          </button>
-          <div className="row">
-            <span className="muted small" style={{ color: '#c4cfcb' }}>
-              Show in
-            </span>
-            <CcySwitch />
-          </div>
+          <DataUpdated />
         </div>
       </aside>
       <main className="main">{children}</main>

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect } from 'vitest';
 import { db } from '../src/lib/db';
-import { planImport, applyImport } from '../src/lib/prices/importFile';
+import { planImport, applyImport, fileToText } from '../src/lib/prices/importFile';
 import { parsePasted } from '../src/lib/prices/parse';
 import type { Instrument } from '../src/lib/types';
 
@@ -35,5 +35,21 @@ describe('price import from a file', () => {
     expect((await db.prices.get('ROTX.RO|2026-12-02'))!.close).toBe(67.415);
     expect((await db.prices.get('ROTX.RO|2026-11-30'))!.close).toBe(66.5);
     expect(await db.prices.count()).toBe(4);
+  });
+
+  it("reads BT's own Excel export (ISO dates as text, NAV first, text columns after it)", async () => {
+    const mod: any = await import('exceljs');
+    const wb = new (mod.default ?? mod).Workbook();
+    const ws = wb.addWorksheet('Worksheet');
+    ws.addRow(['Data', 'Valoare titlu', 'Numar Investitori', 'Numar de unitati in circulatie']);
+    ws.addRow(['2026-12-15', 66.893, '122,798', '41,963,799.86']);
+    ws.addRow(['2026-12-14', 66.791, '122,590', '41,943,463.62']);
+    ws.addRow(['2006-01-03', 10, 5, 300210]);
+    const text = await fileToText(new File([await wb.xlsx.writeBuffer()], 'download.xlsx'));
+    expect(parsePasted(text).points).toEqual([
+      { date: '2006-01-03', close: 10 },
+      { date: '2026-12-14', close: 66.791 },
+      { date: '2026-12-15', close: 66.893 }
+    ]);
   });
 });

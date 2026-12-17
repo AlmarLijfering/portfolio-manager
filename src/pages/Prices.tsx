@@ -10,12 +10,16 @@ import { PriceChart } from '../components/charts';
 import { Field, Icon, Modal, NumInput, PageHead, Seg, useToast } from '../components/ui';
 import type { Instrument } from '../lib/types';
 
+/** BT's fund page (its "Istoric valoare titlu" button saves the whole NAV history as Excel). */
+const ROTX_PAGE = 'https://www.btassetmanagement.ro/bt-index-romania-rotx';
+const isRotx = (i?: Instrument) => !!i && (i.id === 'ROTX.RO' || /BT Index Romania/i.test(i.name));
+
 const SRC: Record<string, string> = { manual: 'typed', paste: 'pasted', workbook: 'workbook', yahoo: 'Yahoo', zf: 'ZF.ro', trade: 'your trade', ecb: 'ECB' };
 
 export function sourceLink(i: Instrument): string | null {
   if (i.provider === 'zf' && i.symbol) return `https://www.zf.ro/fonduri-mutuale/${i.symbol}`;
   if (i.provider === 'yahoo' && i.symbol) return `https://finance.yahoo.com/quote/${encodeURIComponent(i.symbol)}/history`;
-  if (i.id === 'ROTX.RO' || /BT Index/i.test(i.name)) return 'https://www.btassetmanagement.ro/investitori-btam/evolutie-fonduri';
+  if (isRotx(i)) return ROTX_PAGE;
   return null;
 }
 
@@ -179,7 +183,7 @@ export default function Prices() {
           </li>
         </ol>
         <p>
-          <b>From a file:</b> saved the NAV history from BT's site (or anywhere) as Excel, CSV or text? Use <i>Import from file</i>. You choose whether values already stored for the same dates are overwritten or only missing dates are filled in. Nothing is ever deleted.
+          <b>From a file:</b> BT offers the whole NAV history as one Excel file. Press <i>Import from file</i> for the steps and the link. You choose whether values already stored for the same dates are overwritten or only missing dates are filled in. Nothing is ever deleted.
         </p>
         <p className="tip">If the fund's NAV is older than {settings.staleDays} days the overview warns you. Change that limit in Settings.</p>
       </div>
@@ -283,7 +287,7 @@ function PasteDialog({ target, onClose }: { target: string; onClose: () => void 
         {inst && sourceLink(inst) ? (
           <>
             {' '}
-            <a href={inst.id === 'ROTX.RO' ? 'https://www.btassetmanagement.ro/investitori-btam/evolutie-fonduri' : sourceLink(inst)!} target="_blank" rel="noreferrer">
+            <a href={isRotx(inst) ? ROTX_PAGE : sourceLink(inst)!} target="_blank" rel="noreferrer">
               Open the source page ↗
             </a>
           </>
@@ -366,7 +370,9 @@ function ImportDialog({ initial, onClose }: { initial: string; onClose: () => vo
   };
   const toWrite = plan ? plan.added.length + (overwrite ? plan.differ.length : 0) : 0;
   const last = inst ? p.priceOn(inst.id, today())?.close : undefined;
-  const odd = last && plan ? plan.points.filter((x) => x.close / last > 3 || x.close / last < 0.33).length : 0;
+  // only the newest value says whether the column is right: ROTX's history starts at 10 RON in 2006
+  const newest = plan?.points[plan.points.length - 1]?.close;
+  const odd = !!last && !!newest && (newest / last > 2 || newest / last < 0.5);
 
   return (
     <Modal
@@ -397,6 +403,28 @@ function ImportDialog({ initial, onClose }: { initial: string; onClose: () => vo
         <p className="tip">
           An Excel (.xlsx), CSV or text file with one row per day: a date and the price or NAV. Headers, extra columns and Romanian formats (02.12.2026, 67,4150) are fine. Nothing is deleted: dates you do not have yet are added; for dates you already have, you choose below.
         </p>
+        {isRotx(inst) ? (
+          <div className="notice">
+            <b>How to download the ROTX history</b>
+            <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+              <li>
+                Open{' '}
+                <a href={ROTX_PAGE} target="_blank" rel="noreferrer">
+                  BT Index Romania ROTX on btassetmanagement.ro ↗
+                </a>
+              </li>
+              <li>
+                Go to <b>Performanță</b> (menu on the left) and scroll to the end of that section.
+              </li>
+              <li>
+                Press <b>Istoric valoare titlu</b>. Your browser saves an Excel file, usually called <i>download.xlsx</i>. (Not <i>Istoric activ net</i>: that is the fund's total assets.)
+              </li>
+              <li>
+                Choose that file below and leave the number column at 1 (<i>Valoare titlu</i>).
+              </li>
+            </ol>
+          </div>
+        ) : null}
         <div className="form-grid">
           <Field label="Instrument">
             <select
@@ -476,7 +504,7 @@ function ImportDialog({ initial, onClose }: { initial: string; onClose: () => vo
               ) : null}
               {odd ? (
                 <p className="notice bad">
-                  {odd} value{odd > 1 ? 's are' : ' is'} far from the current {last}. Check that the right column is used (the unit value, not the total assets).
+                  The newest value in the file ({newest}) is far from the current {last}. Check that the right column is used (the unit value, not the total assets).
                 </p>
               ) : null}
             </div>

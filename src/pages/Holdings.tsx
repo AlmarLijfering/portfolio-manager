@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { CcySwitch } from '../components/CcySwitch';
 import { usePortfolio } from '../lib/usePortfolio';
 import { fmtDate, fmtMoney, fmtQty, today, daysBetween } from '../lib/util';
 import { Icon, Kpi, Modal, Money, PageHead, Pct } from '../components/ui';
@@ -36,6 +37,7 @@ export default function Holdings() {
   return (
     <>
       <PageHead title="Holdings" sub={`What you own on ${fmtDate(d)}, valued in ${ccy}. Cost is what you paid, at each purchase's own exchange rate.`}>
+        <CcySwitch />
         <RefreshButton />
       </PageHead>
       <div className="kpis">

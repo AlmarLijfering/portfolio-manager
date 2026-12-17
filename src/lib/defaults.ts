@@ -55,3 +55,9 @@ const SPARE = ['#2f6b4f', '#3c6e91', '#7a3b5e', '#c8921a', '#7fb89a', '#5b8fb0',
 export function classColour(c: string, i = 0): string {
   return CLASS_COLOURS[c] ?? SPARE[i % SPARE.length];
 }
+
+const FUND_COLOURS = ['#3c6e91', '#c8921a', '#2f6b4f', '#8a4f9e', '#b5523b', '#4a8c8c', '#6b5e4a', '#d16d9e'];
+/** One colour per instrument, the same on every chart that compares funds. */
+export function fundColour(instruments: Instrument[], id: string): string {
+  return FUND_COLOURS[Math.max(0, instruments.findIndex((i) => i.id === id)) % FUND_COLOURS.length];
+}

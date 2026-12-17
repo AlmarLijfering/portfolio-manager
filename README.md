@@ -33,7 +33,7 @@ npm run build      # production build in dist/
 | Instruments | Listings and bond lots, asset class, price source, bond terms. | Instruments |
 | Settings | Starting point, savings plan, OneDrive sync, price helper, backup and restore, Excel report, workbook import. | Setup |
 
-Every figure can be shown in **EUR or RON** (switch at the bottom of the menu).
+Every figure can be shown in **EUR or RON** (switch at the top right of the page).
 
 ## Checked against the workbook
 

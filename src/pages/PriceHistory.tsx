@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { fundColour } from '../lib/defaults';
 import { usePortfolio } from '../lib/usePortfolio';
 import type { Portfolio } from '../lib/calc/engine';
 import type { ISODate, Instrument, Price, Tx } from '../lib/types';
 import { addMonths, addYears, cx, download, fmtDate, fmtMoney, fmtPct, fmtQty, monthLabel, today } from '../lib/util';
 import { Empty, Field, Icon, PageHead, Seg } from '../components/ui';
 
-const COLOURS = ['#3c6e91', '#c8921a', '#2f6b4f', '#8a4f9e', '#b5523b', '#4a8c8c', '#6b5e4a', '#d16d9e'];
 const BUY = '#2f8a57';
 const SELL = '#c0392b';
 const SRC: Record<string, string> = { manual: 'typed', paste: 'pasted', workbook: 'workbook', yahoo: 'Yahoo', zf: 'ZF.ro', trade: 'your trade', ecb: 'ECB', import: 'file import' };
@@ -69,7 +69,7 @@ export default function PriceHistory() {
 
   if (!list.length) return <Empty title="No prices stored yet">Import the workbook or refresh prices first.</Empty>;
 
-  const colour = (id: string) => COLOURS[list.findIndex((i) => i.id === id) % COLOURS.length];
+  const colour = (id: string) => fundColour(p.instruments, id);
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   return (
