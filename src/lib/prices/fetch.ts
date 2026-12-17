@@ -16,7 +16,7 @@ export const helperUrl = () => (local.get('helper') || '').replace(/\/+$/, '');
 
 async function viaHelper(target: string): Promise<Response> {
   const h = helperUrl();
-  if (!h) throw new Error('No price helper set up (Settings → Prices)');
+  if (!h) throw new Error('No price helper set up (Settings → Price helper)');
   return fetch(`${h}/?url=${encodeURIComponent(target)}`);
 }
 

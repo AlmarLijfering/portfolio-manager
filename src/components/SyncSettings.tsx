@@ -1,8 +1,12 @@
-import { useState } from 'react';
-import { useSyncStatus } from '../lib/useSync';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CHECK_OPTIONS, checkEvery, setCheckEvery, useSyncStatus } from '../lib/useSync';
+import { usePortfolio } from '../lib/usePortfolio';
+import { openConflicts } from './ConflictReview';
+import { OneDriveBackups } from './OneDriveBackups';
 import { clientId, invite, knownAccount, permissions, redirectUri, resolveShareLink, revoke, sharedFolders, signIn, signOut, staleWriteTest, type Location, type Permission } from '../lib/sync/graph';
 import { connectDevice, createRemote, disconnect, setNewPassphrase, syncNow, unlockDevice } from '../lib/sync/sync';
-import { local } from '../lib/db';
+import { local, saveSettings } from '../lib/db';
 import { Confirm, Field, Modal, useToast } from './ui';
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–');
@@ -20,9 +24,10 @@ export function SyncSettings() {
   const who = knownAccount();
   const signinError = sessionStorage.getItem('pm.signinError');
 
+  const working = !!s.state.location && !['locked', 'signed-out', 'not-set-up'].includes(s.phase);
   return (
-    <div className="section panel stack" id="sync">
-      <h2>OneDrive sync</h2>
+    <>
+    <div className="panel stack" id="sync">
       <p className="tip">
         Keeps this portfolio the same on all your devices through one encrypted file in your own OneDrive (folder <i>Portfolio Manager</i>), with a daily encrypted backup next to it. It works exactly like Household Finance: the file is encrypted in the browser with a key only your passphrase (or recovery code) unlocks, and two devices can never overwrite each other's changes.
       </p>
@@ -118,10 +123,13 @@ export function SyncSettings() {
                   <div className="k-sub">{s.state.remoteUpdatedBy ? `by ${s.state.remoteUpdatedBy}` : ''}</div>
                 </div>
               </div>
-              {s.state.lastConflicts?.length ? (
+              {s.pending ? <p className="small muted">{s.pending === 1 ? '1 change is' : `${s.pending} changes are`} waiting to sync.</p> : null}
+              {s.state.conflicts?.length ? (
                 <p className="notice">
-                  At the last sync {s.state.lastConflicts.length} item{s.state.lastConflicts.length > 1 ? 's were' : ' was'} changed on two devices; this device's version was kept: {s.state.lastConflicts.slice(0, 5).join(', ')}
-                  {s.state.lastConflicts.length > 5 ? '…' : ''}.
+                  {s.state.conflicts.length === 1 ? '1 item was' : `${s.state.conflicts.length} items were`} changed on two devices.{' '}
+                  <button className="btn sm" onClick={openConflicts}>
+                    Choose which to keep
+                  </button>
                 </p>
               ) : null}
               {s.state.location ? (
@@ -149,14 +157,13 @@ export function SyncSettings() {
                   Stop syncing on this device
                 </button>
               </div>
-              {s.state.location?.owner === 'me' ? <Access loc={s.state.location} /> : null}
             </>
           )}
         </>
       )}
       {!local.get('helper') && s.state.location ? (
         <p className="tip">
-          If sync says “this browser is not allowed to read files back”, add the price helper (below): it also reads the encrypted file back from OneDrive, as the download helper does for Household Finance.
+          If sync says “this browser is not allowed to read files back”, add the <Link to="/settings/helper">price helper</Link>: it also reads the encrypted file back from OneDrive, as the download helper does for Household Finance.
         </p>
       ) : null}
 
@@ -216,6 +223,49 @@ export function SyncSettings() {
           onYes={disconnect}
         />
       ) : null}
+    </div>
+    {working ? <SyncOptions /> : null}
+    {working && s.state.location?.owner === 'me' ? <Access loc={s.state.location} /> : null}
+    {working ? <OneDriveBackups /> : null}
+    </>
+  );
+}
+
+/** How often to look for changes, and the readable Excel report. */
+function SyncOptions() {
+  const s = useSyncStatus();
+  const { settings } = usePortfolio();
+  const [every, setEvery] = useState(checkEvery());
+  const on = settings.excelReport !== false;
+  return (
+    <div className="section panel stack">
+      <h2>While the app is open</h2>
+      <Field label="Look for changes from other devices" help="Your own changes are sent a few seconds after you make them. This choice is for this device only.">
+        <select
+          className="input"
+          style={{ maxWidth: 340 }}
+          value={every}
+          onChange={(e) => {
+            setEvery(Number(e.target.value));
+            setCheckEvery(Number(e.target.value));
+          }}
+        >
+          {CHECK_OPTIONS.map(([n, label]) => (
+            <option key={n} value={n}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <label className="check">
+        <input type="checkbox" checked={on} onChange={(e) => saveSettings({ excelReport: e.target.checked })} /> Save an Excel report to OneDrive after each change
+      </label>
+      <p className="tip">
+        The report is <i>Reports/Portfolio Report.xlsx</i> in the Portfolio Manager folder, in {settings.reportCcy}. Unlike the sync file it is <b>not encrypted</b>: anyone who can open the folder can read it.{' '}
+        {on ? 'If you turn this off, delete the existing file on OneDrive yourself.' : ''}
+      </p>
+      {on && s.state.lastReportAt ? <p className="small muted">Last saved from this device: {when(s.state.lastReportAt)}.</p> : null}
+      {on && s.state.reportError ? <p className="notice">The report could not be saved: {s.state.reportError} The previous one is still there, and the next sync tries again.</p> : null}
     </div>
   );
 }
@@ -314,6 +364,8 @@ function SharedPicker({ onClose, onPick }: { onClose: () => void; onPick: (l: Lo
   );
 }
 
+const who = (p: Permission) => p.grantedToV2?.user?.displayName ?? p.grantedTo?.user?.displayName ?? p.grantedToV2?.user?.email ?? (p.link ? 'a sharing link' : 'someone');
+
 /** Who can open the folder, for the account that owns it (as in Household Finance). */
 function Access({ loc }: { loc: Location }) {
   const toast = useToast();
@@ -331,16 +383,20 @@ function Access({ loc }: { loc: Location }) {
     }
   };
   const load = async () => setPerms((await permissions(loc)).value);
+  const [remove, setRemove] = useState<Permission | null>(null);
+  useEffect(() => {
+    void run(load);
+  }, [loc.folderId]);
   return (
-    <div className="stack" style={{ marginTop: 8 }}>
-      <h3 style={{ margin: 0 }}>Who has access</h3>
+    <div className="section panel stack">
+      <h2>Who has access</h2>
       <div className="row wrap">
         <input className="input" style={{ flex: '1 1 240px' }} type="email" placeholder="partner@outlook.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email to invite" />
         <button className="btn" disabled={!email || busy} onClick={() => run(async () => { await invite(loc, email); setEmail(''); toast('Invitation sent'); await load(); })}>
           Invite with edit access
         </button>
         <button className="btn ghost" disabled={busy} onClick={() => run(load)}>
-          Show access list
+          Refresh list
         </button>
       </div>
       {perms ? (
@@ -348,13 +404,13 @@ function Access({ loc }: { loc: Location }) {
           {perms.map((p) => (
             <div className="list-row" key={p.id}>
               <div className="grow">
-                <div className="title">{p.grantedToV2?.user?.displayName ?? p.grantedTo?.user?.displayName ?? (p.link ? 'Anyone with the link' : 'Link')}</div>
+                <div className="title">{who(p)}</div>
                 <div className="meta">
                   {p.grantedToV2?.user?.email ?? ''} · {p.roles.join(', ')}
                 </div>
               </div>
               {!p.roles.includes('owner') ? (
-                <button className="btn sm danger" disabled={busy} onClick={() => run(async () => { await revoke(loc, p.id); await load(); toast('Access removed. Change the passphrase too if they knew it.'); })}>
+                <button className="btn sm danger" disabled={busy} onClick={() => setRemove(p)}>
                   Remove access
                 </button>
               ) : null}
@@ -362,7 +418,17 @@ function Access({ loc }: { loc: Location }) {
           ))}
         </div>
       ) : null}
-      <p className="small muted">The person you invite signs in with their own Microsoft account and uses <b>Open a shared portfolio</b>. They also need the passphrase: the folder alone shows only encrypted files.</p>
+      <p className="small muted">The person you invite signs in with their own Microsoft account and uses <b>Open a shared portfolio</b>. They also need the passphrase: the portfolio file and the backups are encrypted. Only the Excel report can be read without it.</p>
+      {remove ? (
+        <Confirm
+          title={`Remove access for ${who(remove)}?`}
+          body="They can no longer open the folder or sync. What is already on their device stays there. Change the passphrase too if they knew it."
+          confirm="Remove access"
+          danger
+          onClose={() => setRemove(null)}
+          onYes={() => void run(async () => { await revoke(loc, remove.id); await load(); toast('Access removed'); })}
+        />
+      ) : null}
     </div>
   );
 }

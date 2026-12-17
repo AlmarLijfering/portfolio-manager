@@ -1,8 +1,19 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cx, fmtMoney, fmtPct } from '../lib/util';
 
 // ---------- icons (inline, 20px, stroke), same set and style as Household Finance ----------
 const P: Record<string, ReactNode> = {
+  chev: <path d="M9 6l6 6-6 6" />,
+  chevl: <path d="M15 6l-6 6 6 6" />,
+  up: <path d="M6 15l6-6 6 6" />,
+  down: <path d="M6 9l6 6 6-6" />,
+  lock: (
+    <>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </>
+  ),
+  cloud: <path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z" />,
   home: <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />,
   list: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />,
   layers: <path d="M12 3 2 8l10 5 10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5" />,
@@ -109,13 +120,18 @@ export function Seg<T extends string>({ value, options, onChange, ariaLabel }: {
 
 // ---------- dialog ----------
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // with one dialog opened from another, Escape closes only the one on top
+    const k = (e: KeyboardEvent) => {
+      const all = document.querySelectorAll('.overlay');
+      if (e.key === 'Escape' && all[all.length - 1] === box.current) onClose();
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" ref={box} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={cx('dialog', wide && 'wide')} role="dialog" aria-modal="true" aria-label={title}>
         <div className="dialog-head">
           <h2>{title}</h2>
@@ -172,7 +188,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [t, setT] = useState<ToastMsg | null>(null);
   useEffect(() => {
     if (!t) return;
-    const h = setTimeout(() => setT(null), t.action ? 6000 : 3500);
+    const h = setTimeout(() => setT(null), t.action ? 9000 : 3500);
     return () => clearTimeout(h);
   }, [t]);
   return (

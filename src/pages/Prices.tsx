@@ -62,7 +62,7 @@ export default function Prices() {
 
       {!helperUrl() ? (
         <div className="notice" style={{ marginBottom: 16 }}>
-          <b>Automatic ETF and fund prices are off.</b> Yahoo Finance and ZF.ro do not let a browser app read them directly, so they need the free price helper (5 minutes, once): <Link to="/settings">Settings → Price helper</Link>. Until then, EUR/RON still updates from the ECB, and you can paste or type prices below.
+          <b>Automatic ETF and fund prices are off.</b> Yahoo Finance and ZF.ro do not let a browser app read them directly, so they need the free price helper (5 minutes, once): <Link to="/settings/helper">Settings → Price helper</Link>. Until then, EUR/RON still updates from the ECB, and you can paste or type prices below.
         </div>
       ) : null}
 

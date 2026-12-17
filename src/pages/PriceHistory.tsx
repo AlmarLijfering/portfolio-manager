@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { oneOf, useViewPref } from '../lib/view';
 import { useSearchParams } from 'react-router-dom';
 import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { fundColour } from '../lib/defaults';
@@ -51,14 +52,18 @@ export default function PriceHistory() {
   const held = useMemo(() => p.positions(d).units, [p, d]);
   const [params] = useSearchParams();
   const want = params.get('id');
-  const [sel, setSel] = useState<string[]>(() => {
-    if (want && list.some((i) => i.id === want)) return [want];
+  const [saved, setSel] = useViewPref<string[]>('history.funds', [], { start: want && list.some((i) => i.id === want) ? [want] : undefined, ok: (v) => v.some((id) => list.some((i) => i.id === id)) });
+  const [touched, setTouched] = useState(false);
+  const sel = useMemo(() => {
+    const known = saved.filter((id) => list.some((i) => i.id === id));
+    if (known.length || touched) return known;
     const h = list.filter((i) => (held.get(i.id) ?? 0) > 0).map((i) => i.id);
     return h.length ? h.slice(0, 1) : list.slice(0, 1).map((i) => i.id);
-  });
-  const [range, setRange] = useState<Range>('1Y');
-  const [modeChoice, setModeChoice] = useState<Mode | null>(null);
-  const [showTrades, setShowTrades] = useState(true);
+  }, [saved, list, held, touched]);
+  const [range, setRange] = useViewPref<Range>('history.range', '1Y', { ok: oneOf<Range>('3M', '6M', 'YTD', '1Y', '3Y', 'START', 'ALL') });
+  const [modeSaved, setModeChoice] = useViewPref<Mode | ''>('history.mode', '', { ok: oneOf<Mode | ''>('price', 'pct') });
+  const modeChoice = modeSaved || null;
+  const [showTrades, setShowTrades] = useViewPref('history.trades', true);
   const mode: Mode = modeChoice ?? (sel.length > 1 ? 'pct' : 'price');
   const from = rangeStart(range, p.start, d);
   const [tableId, setTableId] = useState<string | null>(want);
@@ -70,7 +75,10 @@ export default function PriceHistory() {
   if (!list.length) return <Empty title="No prices stored yet">Import the workbook or refresh prices first.</Empty>;
 
   const colour = (id: string) => fundColour(p.instruments, id);
-  const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const toggle = (id: string) => {
+    setTouched(true);
+    setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+  };
 
   return (
     <>
@@ -275,7 +283,7 @@ function PriceTable({ p, id, ids, from, onPick }: { p: Portfolio; id: string; id
   const inst = fx ? null : p.byId.get(id)!;
   const unit = fx ? 'RON per EUR' : inst!.currency;
   const [scope, setScope] = useState<string>('period'); // 'period' | 'all' | a year
-  const [order, setOrder] = useState<'new' | 'old'>('new');
+  const [order, setOrder] = useViewPref<'new' | 'old'>('history.order', 'new', { ok: oneOf<'new' | 'old'>('new', 'old') });
   const [limit, setLimit] = useState(60);
   const series: Array<{ date: ISODate; close: number; source: string }> = useMemo(
     () => (fx ? p.fxSeries().map((r) => ({ date: r.date, close: r.rate, source: r.source })) : p.priceSeries(id)),

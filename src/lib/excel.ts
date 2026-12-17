@@ -59,7 +59,13 @@ export async function exportTransactions(p: Portfolio, txs: Tx[], ccy: Ccy) {
   download(`Portfolio transactions ${today()}.xlsx`, await wb.xlsx.writeBuffer(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
+export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 export async function exportEverything(p: Portfolio, ccy: Ccy) {
+  download(`Portfolio report ${today()}.xlsx`, await buildReport(p, ccy), XLSX);
+}
+
+export async function buildReport(p: Portfolio, ccy: Ccy): Promise<ArrayBuffer> {
   const X = await Excel();
   const wb = new X.Workbook();
   const d = today();
@@ -104,5 +110,5 @@ export async function exportEverything(p: Portfolio, ccy: Ccy) {
     [{ name: 'Instrument ID', width: 14 }, { name: 'Date', fmt: 'yyyy-mm-dd' }, { name: 'Close / NAV', fmt: '#,##0.0000' }, { name: 'Source' }],
     p.instruments.flatMap((i) => p.priceSeries(i.id).filter((x) => x.date >= p.start).map((x) => [i.id, D(x.date), x.close, x.source]))
   );
-  download(`Portfolio report ${d}.xlsx`, await wb.xlsx.writeBuffer(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }

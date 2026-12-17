@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { CcySwitch } from '../components/CcySwitch';
+import { DrillMoney } from '../components/DrillDown';
 import { usePortfolio } from '../lib/usePortfolio';
 import { incomeByYear, savingsPlan, upcoming } from '../lib/calc/analytics';
-import { monthLabel, today } from '../lib/util';
+import { monthEnd, monthLabel, today } from '../lib/util';
 import { Empty, Money, PageHead } from '../components/ui';
 import { EventRow } from './Overview';
 import { useTxEditor } from '../App';
@@ -83,7 +84,7 @@ export default function Income() {
                     <td>{p.byId.get(k)?.name ?? k}</td>
                     {income.map((y) => (
                       <td key={y.year} className="r">
-                        <Money v={y.byInstrument.get(k) ?? 0} />
+                        <DrillMoney v={y.byInstrument.get(k) ?? 0} q={{ title: `${p.byId.get(k)?.name ?? k} · ${y.year}`, kind: 'received', source: k, first: `${y.year}-01-01`, last: `${y.year}-12-31` }} />
                       </td>
                     ))}
                   </tr>
@@ -94,7 +95,7 @@ export default function Income() {
                   <td>Total</td>
                   {income.map((y) => (
                     <td key={y.year} className="r">
-                      <Money v={y.total} />
+                      <DrillMoney v={y.total} q={{ title: `Income received · ${y.year}`, kind: 'received', first: `${y.year}-01-01`, last: `${y.year}-12-31` }} />
                     </td>
                   ))}
                 </tr>
@@ -141,13 +142,13 @@ export default function Income() {
                               <Money v={m.target.EUR} />
                             </td>
                             <td className="r">
-                              <Money v={m.actual.EUR} />
+                              <DrillMoney v={m.actual.EUR} q={{ title: `EUR saved · ${monthLabel(m.month)}`, kind: 'savings', currency: 'EUR', first: m.month, last: monthEnd(m.month) }} />
                             </td>
                             <td className="r">
                               <Money v={m.target.RON} />
                             </td>
                             <td className="r">
-                              <Money v={m.actual.RON} />
+                              <DrillMoney v={m.actual.RON} q={{ title: `RON saved · ${monthLabel(m.month)}`, kind: 'savings', currency: 'RON', first: m.month, last: monthEnd(m.month) }} />
                             </td>
                             <td className="r">
                               <span className={`badge ${ok ? 'good' : m.month.slice(0, 7) === d.slice(0, 7) ? '' : 'warn'}`}>{ok ? 'met' : m.month.slice(0, 7) === d.slice(0, 7) ? 'open' : 'short'}</span>

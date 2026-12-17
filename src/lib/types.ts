@@ -116,6 +116,8 @@ export interface Settings {
   driftBand: number;
   /** Address of the price helper (Cloudflare Worker), stored per device too. */
   priceHelperUrl?: string;
+  /** Save a readable Excel report to OneDrive after a sync. On unless set to false. */
+  excelReport?: boolean;
   lastRefreshAt?: string;
   lastRefreshLog?: string[];
 }

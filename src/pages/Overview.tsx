@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CcySwitch } from '../components/CcySwitch';
+import { DrillMoney } from '../components/DrillDown';
 import { usePortfolio } from '../lib/usePortfolio';
 import { allocation, health, history, upcoming, TYPE_COLOURS, type Slice } from '../lib/calc/analytics';
 import { fmtDate, fmtMoney, fmtPct, fmtQty, today } from '../lib/util';
@@ -72,7 +73,7 @@ export default function Overview() {
         <div className="hf-math">
           <div>
             <span>Money put in</span>
-            <Money v={all.netAdded} />
+            <DrillMoney v={all.netAdded} q={{ title: 'Money put in', kind: 'external', first: p.start, last: d }} />
           </div>
           <div>
             <span>Investment gain{gainPct != null ? ` (${fmtPct(gainPct, { sign: true })} on money put in)` : ''}</span>

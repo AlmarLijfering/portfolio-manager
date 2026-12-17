@@ -6,6 +6,7 @@
  *   OneDrive/Portfolio Manager/Data/portfolio.json   the portfolio, AES-256-GCM encrypted
  *   OneDrive/Portfolio Manager/Data/keyring.json     the data key, wrapped by passphrase and recovery code
  *   OneDrive/Portfolio Manager/Backups/portfolio-YYYY-MM-DD.json   one encrypted backup a day
+ *   OneDrive/Portfolio Manager/Reports/Portfolio Report.xlsx       readable Excel report (can be turned off)
  *
  * A sync: download the file and its ETag → merge it three-way with this device's copy, using the
  * copy from the last sync as the common base (merge.ts) → save the result here → upload it with
@@ -14,8 +15,8 @@
  */
 import { db, getKV, setKV, snapshot, replaceAll, localEditSeq, withoutEditTracking } from '../db';
 import { decryptJson, encryptJson, createKeyring, unlock, changePassphrase, type Envelope, type Keyring } from './crypto';
-import { AuthRequired, PreconditionFailed, createPortfolioFolder, download, upload, knownAccount, findPortfolioIn, type Location } from './graph';
-import { merge3, type SyncData } from './merge';
+import { AuthRequired, PreconditionFailed, createPortfolioFolder, download, getMeta, listChildren, upload, knownAccount, findPortfolioIn, type DriveItem, type Location } from './graph';
+import { TABLES, canon, countChanges, merge3, type Conflict, type SyncData } from './merge';
 import { today } from '../util';
 
 export const SNAPSHOT_PATH = 'Data/portfolio.json';
@@ -28,14 +29,19 @@ export interface SyncState {
   lastBackupDay?: string;
   remoteUpdatedAt?: string;
   remoteUpdatedBy?: string;
-  lastConflicts?: string[];
+  /** Records changed on two devices, waiting for a choice. */
+  conflicts?: Conflict[];
+  /** This device saved changes that are not in the Excel report yet. */
+  reportDue?: boolean;
+  lastReportAt?: string;
+  reportError?: string;
   lastError?: string;
 }
 export type Phase = 'not-set-up' | 'signed-out' | 'locked' | 'idle' | 'syncing' | 'error' | 'offline';
 
 // ---------- status for the UI ----------
 const listeners = new Set<() => void>();
-export const status = { phase: 'not-set-up' as Phase, message: '', state: {} as SyncState, version: 0 };
+export const status = { phase: 'not-set-up' as Phase, message: '', state: {} as SyncState, pending: 0, version: 0 };
 function emit(p: Partial<typeof status>) {
   Object.assign(status, p, { version: status.version + 1 });
   listeners.forEach((l) => l());
@@ -78,6 +84,26 @@ const data = async (): Promise<SyncData> => {
 };
 const asBlob = (x: unknown) => new Blob([JSON.stringify(x)], { type: 'application/json' });
 const decode = (b: ArrayBuffer) => JSON.parse(new TextDecoder().decode(b));
+
+/** Counts the changes not yet on OneDrive, for the menu. */
+export async function refreshPending(): Promise<number> {
+  const base = status.state.location ? await getKV<SyncData>('sync.base') : undefined;
+  const pending = base ? countChanges(base, await data()) : 0;
+  if (pending !== status.pending) emit({ pending });
+  return pending;
+}
+
+/**
+ * One sync-related job at a time, across tabs where the browser supports it, so erasing or
+ * restoring can never overlap with a sync that is halfway.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+function exclusive<T>(f: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? (navigator as any).locks : undefined;
+  const next = queue.then(() => (locks?.request ? (locks.request('pm-sync', f) as Promise<T>) : f()));
+  queue = next.catch(() => {});
+  return next;
+}
 
 /** Works out the phase from what is stored, without touching the network. */
 export async function initSync(): Promise<Phase> {
@@ -156,17 +182,37 @@ export async function setNewPassphrase(current: string, next: string) {
 }
 
 /** Stop syncing on this device. The data stays here and on OneDrive. */
-export async function disconnect() {
+export function disconnect(): Promise<void> {
+  return exclusive(forgetConnection);
+}
+async function forgetConnection() {
   dataKey = null;
   ring = null;
   await Promise.all(['sync.key', 'sync.keyring', 'sync.base', 'sync.state'].map((k) => db.kv.delete(k)));
-  emit({ phase: 'not-set-up', message: 'This device only', state: {} });
+  emit({ phase: 'not-set-up', message: 'This device only', state: {}, pending: 0 });
+}
+
+/**
+ * Empties this device only. The connection goes first: if the tables were cleared while still
+ * connected, the next sync would see every record as deleted and empty OneDrive as well.
+ */
+export function eraseDevice(): Promise<void> {
+  return exclusive(async () => {
+    await forgetConnection();
+    await withoutEditTracking(() => Promise.all([db.transactions.clear(), db.instruments.clear(), db.prices.clear(), db.fx.clear(), db.settings.clear()]));
+  });
 }
 
 // ---------- the sync itself ----------
+/** Set by the app: refreshes the Excel report after a sync, when the data changed. */
+let publisher: (() => Promise<Blob | null>) | null = null;
+export const setPublisher = (f: typeof publisher) => {
+  publisher = f;
+};
+
 let running: Promise<void> | null = null;
 export function syncNow(): Promise<void> {
-  if (!running) running = run().finally(() => (running = null));
+  if (!running) running = exclusive(run).finally(() => (running = null));
   return running;
 }
 
@@ -177,6 +223,17 @@ async function run() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return void emit({ phase: 'offline', message: 'Offline: changes wait on this device' });
   emit({ phase: 'syncing', message: 'Syncing…' });
   try {
+    // nothing new on either side: no need to download the file
+    const known = await getKV<SyncData>('sync.base');
+    if (known && s.etag && !(await refreshPending())) {
+      const meta = await getMeta(s.location, SNAPSHOT_PATH);
+      if (meta?.eTag === s.etag) {
+        await saveState({ lastSyncAt: new Date().toISOString(), lastError: undefined });
+        await finish(known);
+        return;
+      }
+    }
+    const found = new Map((s.conflicts ?? []).map((c) => [`${c.table}|${c.id}`, c]));
     for (let attempt = 0; ; attempt++) {
       const seq = localEditSeq();
       const local = await data();
@@ -187,6 +244,7 @@ async function run() {
       else if (f.meta.eTag === s.etag && base) remote = base; // nobody else saved: skip decrypting
       else remote = await decryptJson<SyncData>(dataKey!, decode(f.body) as Envelope, ring ?? undefined);
       const m = merge3(base, local, remote);
+      for (const c of m.conflicts) found.set(`${c.table}|${c.id}`, c);
       if (m.localChanged) {
         // an edit made on this device while we were merging: start over rather than lose it
         if (localEditSeq() !== seq) continue;
@@ -212,11 +270,11 @@ async function run() {
         lastSyncAt: now,
         remoteUpdatedAt: m.remoteChanged ? now : f?.meta.lastModifiedDateTime,
         remoteUpdatedBy: m.remoteChanged ? 'this device' : f?.meta.lastModifiedBy?.user?.displayName,
-        lastConflicts: m.conflicts.length ? m.conflicts : undefined,
+        ...(m.remoteChanged ? { reportDue: true } : {}),
+        conflicts: found.size ? [...found.values()] : undefined,
         lastError: undefined
       });
-      await dailyBackup(m.merged);
-      emit({ phase: 'idle', message: m.conflicts.length ? `Synced · ${m.conflicts.length} item${m.conflicts.length > 1 ? 's' : ''} changed on two devices, this device's version kept` : 'Synced' });
+      await finish(m.merged);
       return;
     }
   } catch (e) {
@@ -224,6 +282,29 @@ async function run() {
     const msg = (e as Error).message || String(e);
     await saveState({ lastError: msg });
     emit({ phase: 'error', message: msg });
+  }
+}
+
+/** After a sync: the day's backup, the Excel report, and the changes made in the meantime. */
+async function finish(d: SyncData) {
+  await dailyBackup(d);
+  await publishReport();
+  await refreshPending();
+  emit({ phase: 'idle', message: 'Synced' });
+}
+
+async function publishReport() {
+  const s = status.state;
+  if (!publisher || !s.location || (s.lastReportAt && !s.reportDue)) return;
+  try {
+    const blob = await publisher();
+    if (!blob) return;
+    emit({ message: 'Saving the Excel report…' });
+    await upload(s.location, 'Reports/Portfolio Report.xlsx', blob, undefined, blob.type);
+    await saveState({ reportDue: undefined, lastReportAt: new Date().toISOString(), reportError: undefined });
+  } catch (e) {
+    // the previous report stays on OneDrive; the next sync tries again
+    await saveState({ reportError: (e as Error).message || String(e) });
   }
 }
 
@@ -238,8 +319,53 @@ async function dailyBackup(d: SyncData) {
   }
 }
 
-/** Decrypts an encrypted backup file from OneDrive's Backups folder, for restoring. */
-export async function readEncryptedBackup(file: File): Promise<SyncData> {
-  if (!dataKey) throw new Error('Unlock sync on this device first.');
-  return decryptJson<SyncData>(dataKey, JSON.parse(await file.text()) as Envelope, ring ?? undefined);
+// ---------- changed on two devices ----------
+/** Settles one conflict. The choice is an ordinary edit, so it syncs to the other devices too. */
+export function resolveConflict(c: Conflict, keep: 'mine' | 'theirs'): Promise<void> {
+  return exclusive(() => settle(c, keep));
+}
+async function settle(c: Conflict, keep: 'mine' | 'theirs') {
+  if (c.table === 'settings') {
+    if (keep === 'theirs') {
+      const cur = (await db.settings.get('main')) as any;
+      const next = { ...cur, ...c.theirs, id: 'main' };
+      for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+      await db.settings.put(next);
+    }
+  } else {
+    const table = (db as any)[c.table];
+    const cur = await table.get(c.id);
+    const want = c[keep];
+    // "mine" is normally already in place; only undo the other device's version, never a later edit
+    const act = keep === 'theirs' || canon(cur) === canon(c.theirs);
+    if (act && canon(cur) !== canon(want)) await (want ? table.put(want) : table.delete(c.id));
+  }
+  const left = (status.state.conflicts ?? []).filter((x) => !(x.table === c.table && x.id === c.id));
+  await saveState({ conflicts: left.length ? left : undefined });
+}
+
+// ---------- backups on OneDrive ----------
+export async function listBackups(): Promise<DriveItem[]> {
+  const s = await loadState();
+  if (!s.location) return [];
+  return (await listChildren(s.location, 'Backups')).filter((x) => x.name.endsWith('.json')).sort((a, b) => (b.lastModifiedDateTime ?? '').localeCompare(a.lastModifiedDateTime ?? ''));
+}
+
+/** Puts a backup back, here and on every synced device. The current version is saved next to the backups first. */
+export async function restoreRemoteBackup(name: string): Promise<void> {
+  await syncNow();
+  if (status.phase !== 'idle') throw new Error(`Sync has to work before restoring: ${status.message}`);
+  await exclusive(async () => {
+    const loc = status.state.location;
+    if (!loc || !dataKey || !ring) throw new Error('Unlock sync on this device first.');
+    const f = await download(loc, `Backups/${name}`);
+    if (!f) throw new Error('That backup is no longer on OneDrive.');
+    const d = await decryptJson<SyncData>(dataKey, decode(f.body) as Envelope, ring);
+    if (!d?.settings || !TABLES.every((t) => Array.isArray((d as any)[t]))) throw new Error('That backup is incomplete, so nothing was changed.');
+    const stamp = new Date().toISOString().slice(0, 23).replace(/[:T.]/g, '-');
+    await upload(loc, `Backups/before-restore-${stamp}.json`, asBlob(await encryptJson(dataKey, ring.keyId, await data())), null);
+    await replaceAll(d);
+  });
+  await syncNow();
+  if (status.phase !== 'idle') throw new Error(`Restored on this device, but not on OneDrive yet: ${status.message}`);
 }

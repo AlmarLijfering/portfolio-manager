@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { oneOf, useViewPref } from '../lib/view';
 import { CcySwitch } from '../components/CcySwitch';
 import { usePortfolio } from '../lib/usePortfolio';
 import { allocation, splitNewMoney, TYPE_COLOURS, type AllocBy } from '../lib/calc/analytics';
@@ -12,7 +13,7 @@ import type { Target } from '../lib/types';
 export default function Allocation() {
   const { p, ccy, settings } = usePortfolio();
   const toast = useToast();
-  const [by, setBy] = useState<AllocBy>('type');
+  const [by, setBy] = useViewPref<AllocBy>('allocation.by', 'type', { ok: oneOf<AllocBy>('type', 'class', 'instrument', 'currency') });
   const v = useMemo(() => p.valuation(today(), ccy), [p, ccy]);
   const slices = useMemo(() => allocation(v, by, settings.targets), [v, by, settings.targets]);
   const classSlices = useMemo(() => allocation(v, 'class', settings.targets), [v, settings.targets]);

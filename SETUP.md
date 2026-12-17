@@ -16,7 +16,7 @@ Sync keeps the portfolio identical on your devices through one encrypted file in
 2. **Turn on sync (first device)**, choose a passphrase (12+ characters).
 3. Write down the **recovery code** it shows. It is the only way in if you forget the passphrase.
 
-This creates `OneDrive/Portfolio Manager/Data/portfolio.json` (encrypted), `Data/keyring.json`, and a daily encrypted backup in `Backups/`.
+This creates `OneDrive/Portfolio Manager/Data/portfolio.json` (encrypted), `Data/keyring.json`, and a daily encrypted backup in `Backups/`. It also saves `Reports/Portfolio Report.xlsx` after changes. That report is a normal, readable Excel file; turn it off under Settings → OneDrive sync if you do not want it there.
 
 **3. Someone else's Microsoft account (e.g. your partner), as in Household Finance:** share the *Portfolio Manager* folder with them in OneDrive (or use Settings → OneDrive sync → *Who has access → Invite with edit access*). On their device: open the app → Settings → OneDrive sync → paste the client ID → sign in with **their own** account → **Open a shared portfolio** → *Find folders shared with me* (or paste the sharing link) → **Use this folder** → the portfolio passphrase. Sharing a parent folder that contains *Portfolio Manager* works too.
 
@@ -59,7 +59,7 @@ The app is published with GitHub Pages from <https://github.com/AlmarLijfering/p
 3. Push to `main`. `.github/workflows/pages.yml` tests, builds (served from the domain root, `BASE_PATH: /`) and publishes it. `public/CNAME` holds the domain as well. `.gitignore` keeps `.xlsx` files and backups out, so no portfolio data is committed.
 4. Open the site, import the workbook (or connect to OneDrive), set the helper address.
 
-Each address (localhost, the custom domain) is a separate browser storage area. With OneDrive sync on, every one of them gets the same data; without it, move data with **Settings → Download backup / Restore backup**.
+Each address (localhost, the custom domain) is a separate browser storage area. With OneDrive sync on, every one of them gets the same data; without it, move data with **Settings → Backup & export**.
 
 Two things outside this folder must know the address:
 - **Microsoft app registration:** SPA redirect URI `https://portfolio.lijfering.eu/` (see OneDrive sync above).

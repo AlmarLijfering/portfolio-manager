@@ -38,7 +38,7 @@ export default function Welcome() {
               <span className="muted small">A portfolio-backup-….json file downloaded from this app.</span>
             </span>
           </button>
-          <button className="choice" onClick={() => (location.hash = '#/settings')}>
+          <button className="choice" onClick={() => (location.hash = '#/settings/sync')}>
             <Icon name="refresh" />
             <span>
               <b>Connect to OneDrive</b>

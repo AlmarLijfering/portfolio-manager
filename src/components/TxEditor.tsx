@@ -176,13 +176,14 @@ export function TxEditor({ draft, onClose }: { draft: TxDraft; onClose: () => vo
       {confirmDel ? (
         <Confirm
           title="Delete this transaction?"
-          body="It is removed from the ledger and every figure is recalculated. Restore a backup to get it back."
+          body="It is removed from the ledger and every figure is recalculated. You can undo this right afterwards."
           confirm="Delete"
           danger
           onClose={() => setConfirmDel(false)}
           onYes={async () => {
+            const before = await db.transactions.get(t.id!);
             await db.transactions.delete(t.id!);
-            toast('Transaction deleted');
+            toast({ text: 'Transaction deleted', action: before ? { label: 'Undo', run: () => void db.transactions.put(before) } : undefined });
             onClose();
           }}
         />

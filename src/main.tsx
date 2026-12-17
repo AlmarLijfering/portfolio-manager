@@ -26,7 +26,7 @@ async function boot() {
       console.error('Sign-in could not be completed', e);
       sessionStorage.setItem('pm.signinError', String((e as Error)?.message ?? e));
     }
-    let back = '#/settings';
+    let back = '#/settings/sync';
     try {
       back = sessionStorage.getItem('pm.returnTo') || back;
       sessionStorage.removeItem('pm.returnTo');

@@ -259,3 +259,23 @@ a.btn {
   .hf-shortcuts .btn { flex:1 1 135px; justify-content:center; padding:10px 6px; }
   .hf-attention .hf-row > b { flex-shrink:0; }
 }
+
+/* ---------- clickable figures, transactions list, phone bar ---------- */
+.drill { text-align:inherit; }
+td .drill, .k-val .drill { text-decoration:underline dotted var(--line-2); text-underline-offset:4px; }
+.hf-math .drill { text-decoration:underline dotted #ffffff66; text-underline-offset:4px; }
+.hf-math .drill:hover, .hf-math .drill:focus-visible { background:#ffffff1f; }
+.tx-units { display:none; }
+.tx-memo { max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tabbar a, .tabbar button { min-width:0; }
+.tab-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.settings-body .section:first-child { margin-top:0; }
+@media (max-width:860px) {
+  .tx-units { display:inline; }
+  .tx-same { visibility:hidden; }
+  .tx-memo { max-width:100%; }
+  .tx-filters { grid-template-columns:minmax(0,1fr) auto; }
+  .tx-filters.open .more { grid-column:1/-1; }
+}
+@media (max-width:1450px) { .settings-body .menu-cols { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:420px) { .seg button { padding-left:8px; padding-right:8px; } }

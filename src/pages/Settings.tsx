@@ -1,30 +1,74 @@
 import { useRef, useState } from 'react';
+import { Link, Navigate, NavLink, useParams } from 'react-router-dom';
 import { usePortfolio } from '../lib/usePortfolio';
-import { db, local, saveSettings } from '../lib/db';
+import { local, saveSettings } from '../lib/db';
 import { applyWorkbook, downloadBackup, readWorkbookFile, restoreBackup } from '../lib/data';
 import { exportEverything } from '../lib/excel';
 import type { ImportResult } from '../lib/import/workbook';
 import { helperUrl } from '../lib/prices/fetch';
+import { eraseDevice } from '../lib/sync/sync';
+import { useSyncStatus } from '../lib/useSync';
+import { MENU_ITEMS } from '../lib/menu';
+import { cx } from '../lib/util';
 import { Confirm, Field, Icon, Modal, NumInput, PageHead, useToast } from '../components/ui';
+import { MenuSettings } from '../components/MenuSettings';
 import { SyncSettings } from '../components/SyncSettings';
 
-export default function Settings() {
-  const { p, settings, ccy } = usePortfolio();
-  const toast = useToast();
-  const s = settings;
-  const [helper, setHelper] = useState(helperUrl());
-  const [test, setTest] = useState<string | null>(null);
-  const [wb, setWb] = useState<ImportResult | null>(null);
-  const [erase, setErase] = useState(false);
-  const fileWb = useRef<HTMLInputElement>(null);
-  const fileBk = useRef<HTMLInputElement>(null);
+const GROUPS: Array<{ label: string; items: string[] }> = [
+  { label: 'Portfolio', items: ['start', 'savings', 'instruments'] },
+  { label: 'Sync and data', items: ['sync', 'data'] },
+  { label: 'This device', items: ['helper', 'menu'] }
+];
+const SECTIONS: Record<string, () => JSX.Element> = { start: StartingPoint, savings: SavingsPlan, sync: SyncSettings, data: DataSettings, helper: PriceHelper, menu: MenuSettings };
+const item = (id: string) => MENU_ITEMS.find((x) => x.id === id)!;
 
+/** Settings: a list of topics, then one topic at a time (next to the list on a wide screen). */
+export default function Settings() {
+  const { section } = useParams();
+  const { empty } = usePortfolio();
+  const Body = section ? SECTIONS[section] : undefined;
+  if (section && !Body) return <Navigate to="/settings" replace />;
   return (
     <>
-      <PageHead title="Settings" />
+      {!section ? <PageHead title="Settings">{empty ? <Link className="btn" to="/">Back to start</Link> : null}</PageHead> : null}
+      <div className={cx('settings-layout', section ? 'has-section' : 'is-index')}>
+        <nav className="settings-nav" aria-label="Settings">
+          {GROUPS.map((g) => (
+            <div key={g.label} className="settings-nav-group">
+              <div className="settings-nav-head">{g.label}</div>
+              {g.items
+                .filter((id) => !empty || id !== 'instruments')
+                .map(item)
+                .map((x) => (
+                  <NavLink key={x.id} to={x.to} className="settings-nav-item">
+                    <Icon name={x.icon} size={18} />
+                    <span>
+                      {x.label}
+                      <small>{x.desc}</small>
+                    </span>
+                  </NavLink>
+                ))}
+            </div>
+          ))}
+        </nav>
+        {Body ? (
+          <div className="settings-body">
+            <Link to="/settings" className="settings-back">
+              <Icon name="chevl" size={16} /> All settings
+            </Link>
+            <PageHead title={item(section!).label} />
+            <Body />
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
 
+function StartingPoint() {
+  const { settings: s } = usePortfolio();
+  return (
       <div className="panel stack">
-        <h2>Starting point</h2>
         <p className="tip">The first day you track, and the cash you already held that day. Holdings you already owned go in as Opening holding transactions on the same date.</p>
         <div className="filters">
           <Field label="Tracking start">
@@ -41,9 +85,13 @@ export default function Settings() {
           </Field>
         </div>
       </div>
+  );
+}
 
-      <div className="section panel stack">
-        <h2>Monthly savings plan</h2>
+function SavingsPlan() {
+  const { settings: s } = usePortfolio();
+  return (
+      <div className="panel stack">
         <p className="tip">Targets are a plan only. Record what you actually add with Savings transactions; Income &amp; events compares the two.</p>
         <div className="filters">
           <Field label="EUR per month">
@@ -60,11 +108,15 @@ export default function Settings() {
           </Field>
         </div>
       </div>
+  );
+}
 
-      <SyncSettings />
-
-      <div className="section panel stack" id="helper">
-        <h2>Price helper</h2>
+function PriceHelper() {
+  const toast = useToast();
+  const [helper, setHelper] = useState(helperUrl());
+  const [test, setTest] = useState<string | null>(null);
+  return (
+      <div className="panel stack">
         <p className="tip">
           Yahoo Finance (ETF closes) and ZF.ro (the BT ROTX NAV) cannot be read by a web app directly, and neither can OneDrive's download server. The price helper is a free Cloudflare Worker you own that fetches those public pages for the app. It only accepts requests from this app, only goes to an allowlist of quote sites, and sends nothing about you. Setup takes about 5 minutes: see <b>SETUP.md → Price helper</b> in the app folder. The address is stored on this device only.
         </p>
@@ -104,10 +156,25 @@ export default function Settings() {
         </div>
         {test ? <p className="small">{test}</p> : null}
       </div>
+  );
+}
 
-      <div className="section panel stack">
-        <h2>Data</h2>
-        <p className="tip">Your data lives in this browser and, with sync on, in the encrypted file on OneDrive (plus a daily encrypted backup there). A downloaded backup is one readable JSON file you can restore on any device; keep it somewhere private.</p>
+function DataSettings() {
+  const { p, ccy } = usePortfolio();
+  const toast = useToast();
+  const sync = useSyncStatus();
+  const synced = !!sync.state.location;
+  const [wb, setWb] = useState<ImportResult | null>(null);
+  const [erase, setErase] = useState(false);
+  const fileWb = useRef<HTMLInputElement>(null);
+  const fileBk = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <div className="panel stack">
+        <h2>Backup</h2>
+        <p className="tip">A downloaded backup is one readable file you can restore on any device; keep it somewhere private.{synced ? ' Restoring one replaces the portfolio on your other devices too, at the next sync.' : ''}{' '}
+          {synced ? <>There is also a daily encrypted backup on OneDrive: see <Link to="/settings/sync">OneDrive sync</Link>.</> : null}
+        </p>
         <div className="actions">
           <button className="btn primary" onClick={downloadBackup}>
             <Icon name="download" /> Download backup
@@ -115,14 +182,17 @@ export default function Settings() {
           <button className="btn" onClick={() => fileBk.current?.click()}>
             <Icon name="upload" /> Restore backup
           </button>
+        </div>
+      </div>
+      <div className="section panel stack">
+        <h2>Excel</h2>
+        <p className="tip">The report has your holdings, periods, allocation, income, transactions and prices as tables. The import reads your own Portfolio Manager.xlsx workbook.</p>
+        <div className="actions">
           <button className="btn" onClick={() => exportEverything(p, ccy)}>
             <Icon name="download" /> Excel report ({ccy})
           </button>
           <button className="btn" onClick={() => fileWb.current?.click()}>
             <Icon name="upload" /> Import Portfolio Manager.xlsx
-          </button>
-          <button className="btn danger" onClick={() => setErase(true)}>
-            <Icon name="trash" /> Erase all data
           </button>
         </div>
         <input
@@ -159,17 +229,40 @@ export default function Settings() {
           }}
         />
       </div>
+      <div className="section panel stack">
+        <h2>Erase this device</h2>
+        <p className="tip">Removes the portfolio from this browser only{synced ? ' and stops syncing here. OneDrive and your other devices are not touched' : ''}.</p>
+        <div className="actions">
+          <button className="btn danger" onClick={() => setErase(true)}>
+            <Icon name="trash" /> Erase all data on this device
+          </button>
+        </div>
+      </div>
 
       {wb ? <WorkbookPreview r={wb} onClose={() => setWb(null)} /> : null}
       {erase ? (
         <Confirm
           title="Erase all portfolio data on this device?"
-          body="Transactions, instruments, prices and settings are deleted from this browser. Download a backup first if you may want them back."
-          confirm="Erase everything"
+          body={
+            synced ? (
+              <>
+                Transactions, instruments, prices and settings are deleted from this browser, and this device stops syncing. Your portfolio on OneDrive and on other devices is not touched: connect again with your passphrase to get it back.
+                {sync.pending ? (
+                  <>
+                    {' '}
+                    <b>{sync.pending === 1 ? '1 change has' : `${sync.pending} changes have`} not been synced yet and will be lost.</b>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              'Transactions, instruments, prices and settings are deleted from this browser. This is the only copy unless you downloaded a backup.'
+            )
+          }
+          confirm="Erase this device"
           danger
           onClose={() => setErase(false)}
           onYes={async () => {
-            await Promise.all([db.transactions.clear(), db.instruments.clear(), db.prices.clear(), db.fx.clear(), db.settings.clear()]);
+            await eraseDevice();
             location.hash = '#/';
           }}
         />

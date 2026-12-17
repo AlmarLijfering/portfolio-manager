@@ -31,7 +31,7 @@ npm run build      # production build in dist/
 | Price history | One or more funds on one chart, as price or as % change from the start of the period, with ▲ buys and ▼ sells marked; the stored prices per fund as a table (source, daily change, your trades), CSV download. | Prices |
 | Prices & FX | Source, latest value and age per instrument; refresh; type a price; paste a history (Romanian formats work). | Prices, FX |
 | Instruments | Listings and bond lots, asset class, price source, bond terms. | Instruments |
-| Settings | Starting point, savings plan, OneDrive sync, price helper, backup and restore, Excel report, workbook import. | Setup |
+| Settings | One page per topic: starting point, savings plan, OneDrive sync (check interval, who has access, backups, Excel report), backup and export, price helper, menu setup. | Setup |
 
 Every figure can be shown in **EUR or RON** (switch at the top right of the page).
 

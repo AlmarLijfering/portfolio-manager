@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Portfolio, PeriodResult } from '../lib/calc/engine';
 import type { Ccy, ISODate } from '../lib/types';
+import { Drill, DrillMoney } from '../components/DrillDown';
+import { oneOf, useViewPref } from '../lib/view';
 import { CcySwitch } from '../components/CcySwitch';
 import { fundColour } from '../lib/defaults';
 import { usePortfolio } from '../lib/usePortfolio';
@@ -59,7 +61,7 @@ export function PeriodTable({ rows, ccy }: { rows: NamedPeriod[]; ccy: Ccy }) {
                 <Money v={r.opening} />
               </td>
               <td className="r">
-                <Money v={r.netAdded} />
+                <DrillMoney v={r.netAdded} q={{ title: `Money added · ${r.name}`, kind: 'external', first: r.first, last: r.last }} />
               </td>
               <td className="r">
                 <Money v={r.closing} />
@@ -90,7 +92,7 @@ export default function Performance() {
   const d = today();
   const [from, setFrom] = useState(monthStart(addMonths(d, -2)));
   const [to, setTo] = useState(d);
-  const [step, setStep] = useState<'month' | 'year'>('month');
+  const [step, setStep] = useViewPref<'month' | 'year'>('performance.step', 'month', { ok: oneOf<'month' | 'year'>('month', 'year') });
   const periods = useMemo(() => keyPeriods(p, ccy, d), [p, ccy, d]);
   const custom = useMemo(() => (from && to && from <= to && to >= p.start ? { name: 'Custom', ...p.period(from < p.start ? p.start : from, to, ccy) } : null), [p, ccy, from, to]);
 
@@ -104,10 +106,11 @@ export default function Performance() {
     return out;
   }, [p, ccy, d]);
 
-  const [picked, setPicked] = useState<string[]>([]); // none = whole portfolio, one = its detail, more = side by side
+  const [saved, setPicked] = useViewPref<string[]>('performance.funds', []); // none = whole portfolio, one = its detail, more = side by side
+  const picked = useMemo(() => saved.filter((id) => p.txs.some((t) => t.instrumentId === id)), [saved, p]);
   const multi = picked.length > 1;
   const fund = picked.length === 1 ? picked[0] : '';
-  const [metric, setMetric] = useState<'profit' | 'pct'>('profit');
+  const [metric, setMetric] = useViewPref<'profit' | 'pct'>('performance.metric', 'profit', { ok: oneOf<'profit' | 'pct'>('profit', 'pct') });
   const [allRows, setAllRows] = useState(false);
   const funds = useMemo(() => p.instruments.filter((i) => p.txs.some((t) => t.instrumentId === i.id)), [p]);
   const fundName = fund ? p.byId.get(fund)?.name ?? fund : 'Whole portfolio';
@@ -144,16 +147,16 @@ export default function Performance() {
   );
   const toggle = (id: string) => setPicked((s) => (s.includes(id) ? s.filter((x) => x !== id) : funds.map((i) => i.id).filter((x) => x === id || s.includes(x))));
   const bars = rowsPer.map((r) => ({ key: r.key, gain: r.gain }));
-  const [view, setView] = useState<'split' | 'gain'>('split');
+  const [view, setView] = useViewPref<'split' | 'gain'>('performance.chart', 'split', { ok: oneOf<'split' | 'gain'>('split', 'gain') });
   const splitView = !picked.length && view === 'split';
   const growthBars = rowsPer.map((r) => ({ key: r.key, added: r.net, gain: r.gain }));
 
   const [year, setYear] = useState(d.slice(0, 4));
+  const yearA = `${year}-01-01` < p.start ? p.start : `${year}-01-01`;
+  const yearB = `${year}-12-31` > d ? d : `${year}-12-31`;
   const perInstrument = useMemo(() => {
-    const a = `${year}-01-01` < p.start ? p.start : `${year}-01-01`;
-    const b = `${year}-12-31` > d ? d : `${year}-12-31`;
     return p.instruments
-      .map((i) => ({ i, r: p.instrumentPeriod(i.id, a, b, ccy) }))
+      .map((i) => ({ i, r: p.instrumentPeriod(i.id, yearA, yearB, ccy) }))
       .filter((x) => x.r.startV || x.r.endV || x.r.bought || x.r.sold || x.r.income);
   }, [p, ccy, year, d]);
   const tot = perInstrument.reduce((s, x) => ({ startV: s.startV + x.r.startV, net: s.net + x.r.bought - x.r.sold, income: s.income + x.r.income, endV: s.endV + x.r.endV, profit: s.profit + x.r.profit }), { startV: 0, net: 0, income: 0, endV: 0, profit: 0 });
@@ -265,16 +268,18 @@ export default function Performance() {
             <tbody>
               {[...rowsPer].reverse().slice(0, allRows ? undefined : 12).map((r) => (
                 <tr key={r.key}>
-                  <td>{r.label}</td>
+                  <td>
+                    <Drill q={{ title: `${r.label} · ${fund ? fundName : 'all transactions'}`, kind: 'all', first: r.a, last: r.b, id: fund || undefined }}>{r.label}</Drill>
+                  </td>
                   <td className="r">
                     <Money v={r.start} />
                   </td>
                   <td className="r">
-                    <Money v={r.net} />
+                    <DrillMoney v={r.net} q={{ title: `${fund ? `Bought − sold · ${fundName}` : 'Money added'} · ${r.label}`, kind: fund ? 'trades' : 'external', first: r.a, last: r.b, id: fund || undefined }} />
                   </td>
                   {fund ? (
                     <td className="r">
-                      <Money v={r.income} />
+                      <DrillMoney v={r.income} q={{ title: `Income · ${fundName} · ${r.label}`, kind: 'income', first: r.a, last: r.b, id: fund }} />
                     </td>
                   ) : null}
                   <td className="r">
@@ -364,10 +369,10 @@ export default function Performance() {
                     <Money v={r.startV} />
                   </td>
                   <td className="r">
-                    <Money v={r.bought - r.sold} />
+                    <DrillMoney v={r.bought - r.sold} q={{ title: `Bought − sold · ${i.name} · ${year}`, kind: 'trades', first: yearA, last: yearB, id: i.id }} />
                   </td>
                   <td className="r">
-                    <Money v={r.income} />
+                    <DrillMoney v={r.income} q={{ title: `Income · ${i.name} · ${year}`, kind: 'income', first: yearA, last: yearB, id: i.id }} />
                   </td>
                   <td className="r">
                     <Money v={r.endV} />
@@ -414,7 +419,7 @@ export default function Performance() {
 
 /** Where the growth in wealth came from in a period: new money versus investment gain. */
 function GrowthSplit({ periods, ccy }: { periods: NamedPeriod[]; ccy: Ccy }) {
-  const [name, setName] = useState('Since start');
+  const [name, setName] = useViewPref('performance.growth', 'Since start');
   const r = periods.find((x) => x.name === name) ?? periods[periods.length - 1];
   if (!r) return null;
   const change = r.closing - r.opening;
@@ -442,7 +447,7 @@ function GrowthSplit({ periods, ccy }: { periods: NamedPeriod[]; ccy: Ccy }) {
         <div>
           <div className="k-label">+ New money put in</div>
           <div className="k-val" style={{ fontSize: 18 }}>
-            <Money v={r.netAdded} cur={ccy} />
+            <DrillMoney v={r.netAdded} cur={ccy} q={{ title: `New money put in · ${r.name}`, kind: 'external', first: r.first, last: r.last }} />
           </div>
           <div className="k-sub">{change ? `${Math.round((r.netAdded / change) * 100)}% of the change` : ''}</div>
         </div>

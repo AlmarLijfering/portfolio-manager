@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { merge3, type SyncData } from '../src/lib/sync/merge';
+import { countChanges, merge3, type SyncData } from '../src/lib/sync/merge';
 import { DEFAULT_SETTINGS } from '../src/lib/defaults';
 import type { Tx } from '../src/lib/types';
 
@@ -21,6 +21,11 @@ vi.mock('../src/lib/sync/graph', () => {
       const x = drive.get(path);
       return x ? { meta: { eTag: x.eTag, lastModifiedDateTime: new Date().toISOString() }, body: new TextEncoder().encode(x.body).buffer } : null;
     },
+    getMeta: async (_l: unknown, path: string) => {
+      const x = drive.get(path);
+      return x ? { eTag: x.eTag, lastModifiedDateTime: new Date().toISOString() } : null;
+    },
+    listChildren: async (_l: unknown, dir: string) => [...drive.keys()].filter((k) => k.startsWith(dir + '/')).map((k) => ({ id: k, name: k.slice(dir.length + 1) })),
     upload: async (_l: unknown, path: string, blob: Blob, ifMatch?: string | null) => {
       if (beforeUpload) {
         const f = beforeUpload;
@@ -55,7 +60,7 @@ describe('three-way merge', () => {
     const m = merge3(base, data([tx('a', 5)]), data([tx('a', 7), tx('b', 9)]));
     expect(m.merged.transactions.find((t) => t.id === 'a')!.amount).toBe(5);
     expect(m.merged.transactions.find((t) => t.id === 'b')!.amount).toBe(9);
-    expect(m.conflicts).toEqual(['transaction a', 'transaction b']);
+    expect(m.conflicts).toMatchObject([{ table: 'transactions', id: 'a', mine: { amount: 5 }, theirs: { amount: 7 } }, { table: 'transactions', id: 'b', mine: undefined, theirs: { amount: 9 } }]);
   });
   it('a price refresh on one device is not a settings conflict', () => {
     const base = data([]);
@@ -65,6 +70,30 @@ describe('three-way merge', () => {
     expect(m.conflicts).toEqual([]);
     expect(m.merged.settings.staleDays).toBe(10);
     expect(m.merged.settings.lastRefreshAt).toBe('x');
+  });
+});
+
+describe('what asks and what does not', () => {
+  const price = (close: number, source: any) => ({ id: 'X|2026-01-05', instrumentId: 'X', date: '2026-01-05', close, source });
+  const withPrice = (x: any): SyncData => ({ ...data([]), prices: x ? [x] : [] });
+  it('two automatic prices never ask; a typed price beats an automatic one from either side', () => {
+    expect(merge3(withPrice(null), withPrice(price(1, 'yahoo')), withPrice(price(2, 'yahoo'))).conflicts).toEqual([]);
+    for (const [l, r] of [[price(1, 'yahoo'), price(2, 'manual')], [price(2, 'manual'), price(1, 'yahoo')]]) {
+      const m = merge3(withPrice(null), withPrice(l), withPrice(r));
+      expect(m.conflicts).toEqual([]);
+      expect(m.merged.prices[0].close).toBe(2);
+    }
+    expect(merge3(withPrice(null), withPrice(price(1, 'manual')), withPrice(price(2, 'manual'))).conflicts).toHaveLength(1);
+  });
+  it('different settings changed on two devices are both kept; the same one asks', () => {
+    const st = (x: any): SyncData => ({ ...data([]), settings: { ...DEFAULT_SETTINGS, ...x } });
+    const m = merge3(st({ staleDays: 5, driftBand: 0.05 }), st({ staleDays: 9, driftBand: 0.05, reportCcy: 'RON' }), st({ staleDays: 5, driftBand: 0.1 }));
+    expect(m.conflicts).toEqual([]);
+    expect(m.merged.settings).toMatchObject({ staleDays: 9, driftBand: 0.1, reportCcy: 'RON' });
+    expect(merge3(st({ staleDays: 5 }), st({ staleDays: 9 }), st({ staleDays: 7 })).conflicts).toEqual([{ table: 'settings', id: 'main', mine: { staleDays: 9 }, theirs: { staleDays: 7 } }]);
+  });
+  it('counts edits, additions and deletions as waiting changes', () => {
+    expect(countChanges(data([tx('a', 1), tx('b', 2)]), data([tx('a', 5), tx('c', 3)]))).toBe(3);
   });
 });
 
@@ -146,5 +175,82 @@ describe('sync against OneDrive', () => {
     await D.db.transactions.put(tx('g', 7));
     await S.syncNow();
     expect(await remoteTx()).toEqual(['a1', 'c3', 'e5', 'f6', 'g7']);
+  });
+
+  it('counts waiting changes, and an idle check does not upload', async () => {
+    await D.db.transactions.put(tx('h', 8));
+    expect(await S.refreshPending()).toBe(1);
+    await S.syncNow();
+    expect(S.status.pending).toBe(0);
+    const before = drive.get(S.SNAPSHOT_PATH)!.eTag;
+    await S.syncNow();
+    expect(drive.get(S.SNAPSHOT_PATH)!.eTag).toBe(before);
+    expect(S.status.phase).toBe('idle');
+  });
+
+  it('asks about a transaction changed on two devices; "keep theirs" reaches OneDrive', async () => {
+    await otherDeviceSaves((d) => (d.transactions.find((t) => t.id === 'h')!.amount = 80));
+    await D.db.transactions.put(tx('h', 88));
+    await S.syncNow();
+    expect(S.status.state.conflicts).toMatchObject([{ id: 'h', mine: { amount: 88 }, theirs: { amount: 80 } }]);
+    expect(await remoteTx()).toContain('h88');
+    await S.syncNow(); // the question stays until it is answered
+    expect(S.status.state.conflicts).toHaveLength(1);
+    await S.resolveConflict(S.status.state.conflicts![0], 'theirs');
+    await S.syncNow();
+    expect(S.status.state.conflicts).toBeUndefined();
+    expect(await remoteTx()).toContain('h80');
+  });
+
+  it('"keep mine" restores a delete that lost to an edit elsewhere', async () => {
+    await otherDeviceSaves((d) => (d.transactions.find((t) => t.id === 'h')!.amount = 81));
+    await D.db.transactions.delete('h');
+    await S.syncNow();
+    expect(await remoteTx()).toContain('h81');
+    await S.resolveConflict(S.status.state.conflicts![0], 'mine');
+    await S.syncNow();
+    expect((await remoteTx()).some((x) => x.startsWith('h'))).toBe(false);
+  });
+
+  it('restores a OneDrive backup everywhere and keeps a copy of what it replaced', async () => {
+    await D.db.transactions.put(tx('j', 10));
+    await S.syncNow();
+    const name = (await S.listBackups())[0].name;
+    const before = await remoteTx();
+    await S.restoreRemoteBackup(name);
+    expect(await remoteTx()).not.toEqual(before);
+    const copy = (await S.listBackups()).find((b) => b.name.startsWith('before-restore-'))!;
+    await S.restoreRemoteBackup(copy.name);
+    expect(await remoteTx()).toEqual(before);
+  });
+
+  it('saves the Excel report once per change, and a failure does not break sync', async () => {
+    let made = 0;
+    S.setPublisher(async () => (made++, new Blob(['x'], { type: 'a/b' })));
+    await S.syncNow();
+    await S.syncNow();
+    expect(made).toBe(1);
+    expect(drive.has('Reports/Portfolio Report.xlsx')).toBe(true);
+    S.setPublisher(async () => {
+      throw new Error('file is open');
+    });
+    await D.db.transactions.put(tx('i', 9));
+    await S.syncNow();
+    expect(S.status.phase).toBe('idle');
+    expect(S.status.state.reportError).toBe('file is open');
+    S.setPublisher(null);
+  });
+
+  it('erasing this device leaves OneDrive alone, even with a sync running and edits after it', async () => {
+    const before = await remoteTx();
+    await D.db.transactions.put(tx('a', 1));
+    const sync = S.syncNow();
+    await S.eraseDevice();
+    await sync;
+    expect(await D.db.transactions.count()).toBe(0);
+    expect(await D.db.settings.count()).toBe(0);
+    await S.syncNow();
+    expect(S.status.phase).toBe('not-set-up');
+    expect(await remoteTx()).toEqual(before);
   });
 });

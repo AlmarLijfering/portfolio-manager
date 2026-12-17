@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CcySwitch } from '../components/CcySwitch';
+import { DrillMoney } from '../components/DrillDown';
+import { oneOf, useViewPref } from '../lib/view';
 import { usePortfolio } from '../lib/usePortfolio';
 import { fmtDate, fmtMoney, fmtQty, today, daysBetween } from '../lib/util';
-import { Icon, Kpi, Modal, Money, PageHead, Pct } from '../components/ui';
+import { Icon, Kpi, Modal, Money, PageHead, Pct, Seg } from '../components/ui';
 import { PriceChart } from '../components/charts';
 import { useTxEditor } from '../App';
 import type { HoldingValue } from '../lib/calc/engine';
@@ -12,12 +14,15 @@ import { RefreshButton } from './Overview';
 
 const SRC: Record<string, string> = { manual: 'typed', paste: 'pasted', workbook: 'workbook', yahoo: 'Yahoo', zf: 'ZF.ro', trade: 'your trade' };
 
+type Sort = 'value' | 'name' | 'gain' | 'pct';
+
 export default function Holdings() {
   const { p, ccy } = usePortfolio();
   const { id } = useParams();
   const nav = useNavigate();
   const d = today();
-  const [showClosed, setShowClosed] = useState(false);
+  const [showClosed, setShowClosed] = useViewPref('holdings.closed', false);
+  const [sort, setSort] = useViewPref<Sort>('holdings.sort', 'value', { ok: oneOf<Sort>('value', 'name', 'gain', 'pct') });
   const v = useMemo(() => p.valuation(d, ccy), [p, ccy, d]);
   const costs = useMemo(() => p.costs(d), [p, d]);
   const all = useMemo(() => p.period(p.start, d, ccy), [p, ccy, d]);
@@ -30,7 +35,13 @@ export default function Holdings() {
       const realised = c?.realised[ccy] ?? 0;
       return { h, cost, unreal, income, realised, total: unreal != null ? unreal + income + realised : null };
     })
-    .sort((a, b) => (b.h.value ?? 0) - (a.h.value ?? 0));
+    .sort((a, b) => {
+      const pct = (r: typeof a) => (r.cost && r.total != null ? r.total / r.cost : -Infinity);
+      if (sort === 'name') return a.h.instrument.name.localeCompare(b.h.instrument.name);
+      if (sort === 'gain') return (b.total ?? -Infinity) - (a.total ?? -Infinity);
+      if (sort === 'pct') return pct(b) - pct(a);
+      return (b.h.value ?? 0) - (a.h.value ?? 0);
+    });
   const closed = [...costs.values()].filter((c) => !v.holdings.some((h) => h.instrument.id === c.instrumentId));
   const tot = rows.reduce((s, r) => ({ value: s.value + (r.h.value ?? 0), cost: s.cost + r.cost, unreal: s.unreal + (r.unreal ?? 0), income: s.income + r.income + r.realised, total: s.total + (r.total ?? 0) }), { value: 0, cost: 0, unreal: 0, income: 0, total: 0 });
 
@@ -45,7 +56,7 @@ export default function Holdings() {
           <Money v={v.total} cur={ccy} />
         </Kpi>
         <Kpi label="Money put in" sub="Opening capital + savings − withdrawals">
-          <Money v={all.netAdded} cur={ccy} />
+          <DrillMoney v={all.netAdded} cur={ccy} q={{ title: 'Money put in', kind: 'external', first: p.start, last: d }} />
         </Kpi>
         <Kpi label="Total gain" sub={<><Pct v={all.netAdded ? all.gain / all.netAdded : null} /> on money put in</>}>
           <Money v={all.gain} sign tone cur={ccy} />
@@ -55,7 +66,11 @@ export default function Holdings() {
         </Kpi>
       </div>
 
-      <div className="section panel flush table-wrap">
+      <div className="list-tools">
+        <span className="list-tools-label">Sort by</span>
+        <Seg<Sort> value={sort} onChange={setSort} options={[['value', 'Value'], ['name', 'Name'], ['gain', 'Total return'], ['pct', 'Return %']]} ariaLabel="Sort holdings by" />
+      </div>
+      <div className="panel flush table-wrap" style={{ marginTop: 12 }}>
         <table className="t">
           <thead>
             <tr>
